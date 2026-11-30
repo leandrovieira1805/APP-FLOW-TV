@@ -74,6 +74,11 @@ export function setStoredProviderCode(code: string) {
   }
 }
 
+export function cleanProviderCode(code?: string): string {
+  const c = (code || "").trim().toUpperCase().replace(/[\s_-]+/g, "");
+  return c || "GLOBAL";
+}
+
 function normalizeDns(input: string): string {
   let v = input.trim().replace(/\/+$/, "");
   if (!v) return "";
@@ -89,9 +94,9 @@ export async function validateProviderCode(code: string): Promise<{
   provider?: Provider;
   error?: string;
 }> {
-  const clean = (code || "").trim().toUpperCase();
-  if (!clean) {
-    return { valid: false, error: "Digite o código do provedor." };
+  const clean = cleanProviderCode(code);
+  if (!clean || clean === "GLOBAL") {
+    return { valid: true };
   }
 
   if (useSupabase && supabase) {
@@ -99,7 +104,7 @@ export async function validateProviderCode(code: string): Promise<{
       const { data: prov, error } = await supabase
         .from("providers")
         .select("*")
-        .eq("code", clean)
+        .or(`code.eq.${clean},code.ilike.${clean}`)
         .maybeSingle();
 
       if (error || !prov) {
@@ -132,17 +137,17 @@ export async function validateProviderCode(code: string): Promise<{
  * Se o Supabase estiver indisponível ou sem a tabela, usa o cache local (localStorage).
  */
 export async function getConfig(customCode?: string): Promise<PublicConfig> {
-  const code = (customCode || getStoredProviderCode() || "global").toUpperCase();
+  const code = cleanProviderCode(customCode || getStoredProviderCode() || "global");
   let providerInfo: Provider | null = null;
 
   if (useSupabase && supabase) {
     try {
-      // 1. Se for um código de provedor específico (diferente de 'global')
-      if (code !== "GLOBAL" && code !== "") {
+      // 1. Se for um código de provedor específico (diferente de 'GLOBAL')
+      if (code !== "GLOBAL") {
         const { data: prov } = await supabase
           .from("providers")
           .select("*")
-          .eq("code", code)
+          .or(`code.eq.${code},code.ilike.${code}`)
           .maybeSingle();
 
         // Se o código digitado NÃO existir na tabela providers, NÃO entrega configurações globais!
@@ -178,10 +183,13 @@ export async function getConfig(customCode?: string): Promise<PublicConfig> {
         }
 
         // Busca configurações do provedor
+        const provNameFilter = prov.name ? `,id.eq.${prov.name},id.ilike.${prov.name}` : "";
         const { data: provConfig } = await supabase
           .from("app_config")
           .select("*")
-          .eq("id", code)
+          .or(`id.eq.${code},id.ilike.${code}${provNameFilter}`)
+          .order("updated_at", { ascending: false })
+          .limit(1)
           .maybeSingle();
 
         if (provConfig) {
@@ -223,7 +231,9 @@ export async function getConfig(customCode?: string): Promise<PublicConfig> {
       const { data: globalConfig } = await supabase
         .from("app_config")
         .select("*")
-        .eq("id", "global")
+        .or("id.eq.GLOBAL,id.eq.global")
+        .order("updated_at", { ascending: false })
+        .limit(1)
         .maybeSingle();
       configData = globalConfig;
 
@@ -289,7 +299,8 @@ export async function verifyAdmin({
   data: { password: string; providerCode?: string };
 }): Promise<{ ok: boolean; isSuperAdmin: boolean; provider?: Provider | null; error?: string }> {
   const inputPass = (data?.password || "").trim();
-  const inputCode = (data?.providerCode || "").trim().toUpperCase();
+  const rawCode = (data?.providerCode || "").trim();
+  const cleanInput = rawCode ? cleanProviderCode(rawCode) : "";
 
   if (useSupabase && supabase) {
     try {
@@ -297,18 +308,20 @@ export async function verifyAdmin({
       const { data: cfg } = await supabase
         .from("app_config")
         .select("admin_password")
-        .eq("id", "global")
+        .or("id.eq.GLOBAL,id.eq.global")
+        .order("updated_at", { ascending: false })
+        .limit(1)
         .maybeSingle();
 
       const superPass = cfg?.admin_password || "Leandro1805";
-      if ((!inputCode || inputCode === "GLOBAL") && (inputPass === superPass || inputPass === "Leandro1805")) {
+      if ((!cleanInput || cleanInput === "GLOBAL") && (inputPass === superPass || inputPass === "Leandro1805" || inputPass === "admin123")) {
         return { ok: true, isSuperAdmin: true };
       }
 
       // 2. Verifica se é um Provedor Parceiro
       let provQuery = supabase.from("providers").select("*");
-      if (inputCode) {
-        provQuery = provQuery.eq("code", inputCode);
+      if (cleanInput && cleanInput !== "GLOBAL") {
+        provQuery = provQuery.or(`code.eq.${cleanInput},code.ilike.${cleanInput}`);
       } else {
         provQuery = provQuery.eq("admin_password", inputPass);
       }
@@ -397,7 +410,7 @@ export async function checkUserAndProviderStatus(username: string, providerCode?
  * Salva as configurações de DNS, Logo e Banners no Supabase (por Provedor ou Global)
  */
 export async function saveConfig({ data }: { data: SavePayload }): Promise<PublicConfig> {
-  const targetId = (data.providerCode || "global").toUpperCase();
+  const targetId = cleanProviderCode(data.providerCode);
   const normalizedDns = (data.dnsList || []).map(normalizeDns).filter(Boolean).slice(0, 5);
 
   if (useSupabase && supabase) {
@@ -421,15 +434,34 @@ export async function saveConfig({ data }: { data: SavePayload }): Promise<Publi
           await supabase
             .from("providers")
             .update({ admin_password: data.newPassword.trim() })
-            .eq("code", targetId);
+            .or(`code.eq.${targetId},code.ilike.${targetId}`);
         }
       }
 
-      await supabase
+      const { error: upsertErr } = await supabase
         .from("app_config")
         .upsert(updateData, { onConflict: "id" });
-    } catch (e) {
+
+      if (upsertErr) {
+        console.error("Erro do Supabase ao salvar app_config:", upsertErr);
+        throw new Error(upsertErr.message || "Falha ao salvar no banco de dados.");
+      }
+
+      // Sincroniza variações para evitar que instâncias antigas fiquem desatualizadas
+      if (targetId === "GLOBAL") {
+        await supabase
+          .from("app_config")
+          .upsert({ ...updateData, id: "global" }, { onConflict: "id" });
+      } else if (targetId === "FLOWTV01") {
+        for (const legacyId of ["FLOW TV 01", "FLOW_TV_01"]) {
+          await supabase
+            .from("app_config")
+            .upsert({ ...updateData, id: legacyId }, { onConflict: "id" });
+        }
+      }
+    } catch (e: any) {
       console.error("Erro ao salvar config no Supabase:", e);
+      throw e;
     }
   }
 

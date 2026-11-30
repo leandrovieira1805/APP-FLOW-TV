@@ -42,6 +42,7 @@ import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import {
   verifyAdmin,
+  cleanProviderCode,
   getConfig,
   saveConfig,
   fetchProvidersList,
@@ -511,35 +512,26 @@ function AdminPage() {
   const update = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
 
   const onSave = async () => {
+    const rawScope = isSuperAdmin ? selectedScope : currentProvider?.code || "global";
+    if (rawScope === "ALL") {
+      toast.error("O escopo 'Todos os Clientes' é apenas para visualização. Selecione um Provedor ou o Padrão Global acima para alterar as configurações.");
+      return;
+    }
+    const targetScope = rawScope === "global" ? "global" : cleanProviderCode(rawScope);
+
     setSaving(true);
-    const targetScope = isSuperAdmin ? selectedScope : currentProvider?.code || "global";
-
-    const optimisticSettings = {
-      logo: form.logo ?? undefined,
-      background: form.background ?? undefined,
-      banner: form.banner ?? undefined,
-      bannerLink: form.bannerLink,
-      banners: form.banners.length > 0 ? form.banners : undefined,
-      dnsList: form.dns,
-      paymentInfo: form.paymentInfo,
-      paymentStatus: form.paymentStatus,
-    };
-
-    qc.setQueryData(["app-config", targetScope], optimisticSettings);
-    if (targetScope === "global") {
-      saveSettings(optimisticSettings);
-    }
-
-    toast.success("Configurações salvas!", {
-      description: `Alterações salvas para: ${targetScope === "global" ? "Padrão Global" : targetScope}`,
-    });
-
-    if (newPassword.trim()) {
-      setPassword(newPassword.trim());
-      setNewPassword("");
-    }
-
     try {
+      const optimisticSettings = {
+        logo: form.logo ?? undefined,
+        background: form.background ?? undefined,
+        banner: form.banner ?? undefined,
+        bannerLink: form.bannerLink,
+        banners: form.banners.length > 0 ? form.banners : undefined,
+        dnsList: form.dns.filter(Boolean),
+        paymentInfo: form.paymentInfo,
+        paymentStatus: form.paymentStatus,
+      };
+
       await saveConfig({
         data: {
           password: password.trim(),
@@ -555,7 +547,24 @@ function AdminPage() {
           newPassword: newPassword.trim() || undefined,
         },
       });
+
+      qc.setQueryData(["app-config", targetScope], optimisticSettings);
+      if (targetScope === "global") {
+        saveSettings(optimisticSettings);
+      }
+
+      toast.success("Configurações salvas com sucesso!", {
+        description: `Alterações salvas para: ${targetScope === "global" ? "Padrão Geral (Global)" : targetScope}`,
+      });
+
+      if (newPassword.trim()) {
+        setPassword(newPassword.trim());
+        setNewPassword("");
+      }
+
+      await qc.invalidateQueries({ queryKey: ["app-config"] });
     } catch (err) {
+      console.error("Erro ao salvar config:", err);
       toast.error(err instanceof Error ? err.message : "Falha ao salvar no servidor.");
       await qc.invalidateQueries({ queryKey: ["app-config"] });
     } finally {
@@ -953,14 +962,20 @@ function AdminPage() {
               <p className="text-sm font-bold text-foreground">
                 {selectedScope === "global"
                   ? "🌐 Padrão Geral (Global)"
-                  : `🏢 Provedor: ${selectedScope}`}
+                  : selectedScope === "ALL"
+                  ? "⚠️ Todos os Clientes (Apenas Leitura)"
+                  : `🏢 Provedor: ${selectedScope} ${providersList.find(p => p.code === selectedScope)?.name ? `(${providersList.find(p => p.code === selectedScope)?.name})` : ""}`}
               </p>
             </div>
-            {selectedScope !== "global" && (
-              <span className="text-xs text-muted-foreground">
-                Configurações exclusivas para o código {selectedScope}
+            {selectedScope === "ALL" ? (
+              <span className="text-xs font-semibold text-amber-400">
+                Selecione um provedor acima para editar
               </span>
-            )}
+            ) : selectedScope !== "global" ? (
+              <span className="text-xs text-muted-foreground">
+                Configurações exclusivas para o provedor {selectedScope}
+              </span>
+            ) : null}
           </div>
 
           {/* DNS Inputs */}

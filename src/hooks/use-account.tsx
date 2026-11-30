@@ -46,7 +46,29 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       setIsExpired(false);
       return true;
     } catch (e: any) {
-      // Whenever authentication fails online (blocked on panel, expired, invalid, upstream error)
+      // Se a DNS atual falhou (ex: servidor fora do ar ou DNS trocada pelo admin no painel):
+      try {
+        const { getConfig, getStoredProviderCode } = await import("../lib/config.functions");
+        const cfg = await getConfig(getStoredProviderCode());
+        if (cfg?.dnsList && cfg.dnsList.length > 0) {
+          const { authenticateWithDnsFallback } = await import("../lib/xtream");
+          const { account: newAcc, info: newInfo } = await authenticateWithDnsFallback(cfg.dnsList, {
+            username: acc.username,
+            password: acc.password,
+          });
+          if (newAcc && newAcc.base) {
+            console.log(`[FLOW TV] DNS sincronizada automaticamente para: ${newAcc.base}`);
+            setAccount(newAcc);
+            setUserInfo(newInfo);
+            saveAccount(newAcc, newInfo);
+            setIsExpired(false);
+            return true;
+          }
+        }
+      } catch (fallbackErr) {
+        // Fallback também não respondeu
+      }
+
       if (typeof navigator === "undefined" || navigator.onLine) {
         setIsExpired(true);
       }
