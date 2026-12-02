@@ -726,7 +726,12 @@ function LoginPage() {
 
       {/* MODAL CRIAR CONTA / TESTE GRÁTIS */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md animate-in fade-in duration-200"
+        >
           <div className="relative w-full max-w-lg rounded-3xl border border-white/10 bg-[#0B132B] p-6 sm:p-8 shadow-[0_0_60px_rgba(0,0,0,0.9)] text-center">
             {/* Fechar Modal */}
             <button

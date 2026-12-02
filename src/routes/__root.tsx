@@ -7,7 +7,7 @@ import {
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 
 import appCss from "../styles.css?url";
@@ -178,6 +178,7 @@ function RootComponent() {
 
 function AppInitializer() {
   const { isLoading, settings } = useSettings();
+  const [deviceModalOpen, setDeviceModalOpen] = useState(false);
 
   useEffect(() => {
     const onWindowError = (e: ErrorEvent) => {
@@ -230,9 +231,19 @@ function AppInitializer() {
   return (
     <>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
+      <div
+        inert={deviceModalOpen || undefined}
+        aria-hidden={deviceModalOpen || undefined}
+        className={
+          deviceModalOpen
+            ? "invisible pointer-events-none fixed inset-0 overflow-hidden select-none"
+            : "contents"
+        }
+      >
+        <Outlet />
+      </div>
       <TvRemoteNavigation />
-      <DeviceSelectionModal />
+      <DeviceSelectionModal onOpenChange={setDeviceModalOpen} />
       <Toaster position="top-center" theme="dark" richColors />
     </>
   );

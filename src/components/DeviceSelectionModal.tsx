@@ -1,19 +1,57 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Smartphone, Tv, Sparkles } from "lucide-react";
 import { Capacitor } from "@capacitor/core";
+import { isTvDevice } from "../hooks/use-mobile";
 
-export function DeviceSelectionModal() {
+interface DeviceSelectionModalProps {
+  onOpenChange?: (open: boolean) => void;
+}
+
+export function DeviceSelectionModal({ onOpenChange }: DeviceSelectionModalProps) {
   const [open, setOpen] = useState(false);
+  const mobileBtnRef = useRef<HTMLButtonElement>(null);
+  const tvBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       const isNative = Capacitor.isNativePlatform();
       const selected = localStorage.getItem("flowtv:device_mode_selected");
-      if (isNative && !selected) {
-        setOpen(true);
-      }
+      const shouldOpen = isNative && !selected;
+      setOpen(shouldOpen);
+      onOpenChange?.(shouldOpen);
     }
-  }, []);
+  }, [onOpenChange]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const focusInitial = () => {
+      const active = document.activeElement;
+      if (active === mobileBtnRef.current || active === tvBtnRef.current) return;
+      const preferred = isTvDevice() ? tvBtnRef.current : mobileBtnRef.current;
+      (preferred ?? mobileBtnRef.current ?? tvBtnRef.current)?.focus();
+    };
+
+    const raf = requestAnimationFrame(focusInitial);
+    const t1 = setTimeout(focusInitial, 120);
+    const t2 = setTimeout(focusInitial, 350);
+
+    // Se o foco escapar para fora do modal (ex: login atrás), puxa de volta
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target as Node | null;
+      if (target && target !== mobileBtnRef.current && target !== tvBtnRef.current) {
+        focusInitial();
+      }
+    };
+    document.addEventListener("focusin", onFocusIn, true);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(t1);
+      clearTimeout(t2);
+      document.removeEventListener("focusin", onFocusIn, true);
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -25,12 +63,19 @@ export function DeviceSelectionModal() {
       /* ignore */
     }
     setOpen(false);
+    onOpenChange?.(false);
     window.location.reload();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-md animate-in fade-in duration-300">
-      <div 
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Seleção de dispositivo"
+      data-modal="true"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#050814] p-4 animate-in fade-in duration-300"
+    >
+      <div
         style={{ backgroundColor: '#070C1E', borderColor: '#06B6D4' }}
         className="relative w-full max-w-lg overflow-hidden rounded-3xl border-2 p-6 shadow-2xl sm:p-8"
       >
@@ -52,6 +97,8 @@ export function DeviceSelectionModal() {
           <div className="mt-6 space-y-3">
             {/* Opção Celular */}
             <button
+              ref={mobileBtnRef}
+              type="button"
               onClick={() => selectMode("mobile")}
               style={{ backgroundColor: '#131D38', borderColor: '#2A3859' }}
               className="focusable group flex w-full items-center gap-4 rounded-2xl border-2 p-4 text-left transition-all hover:border-cyan-400 hover:bg-[#1D2C52] focus:border-cyan-400 focus:bg-[#1D2C52]"
@@ -74,6 +121,8 @@ export function DeviceSelectionModal() {
 
             {/* Opção TV */}
             <button
+              ref={tvBtnRef}
+              type="button"
               onClick={() => selectMode("tv")}
               style={{ backgroundColor: '#131D38', borderColor: '#00E5FF' }}
               className="focusable group flex w-full items-center gap-4 rounded-2xl border-2 p-4 text-left transition-all hover:border-cyan-400 hover:bg-[#1D2C52] focus:border-cyan-400 focus:bg-[#1D2C52]"

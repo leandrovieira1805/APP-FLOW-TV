@@ -14,15 +14,31 @@ const FOCUSABLE_SELECTOR = [
 type Dir = "up" | "down" | "left" | "right";
 
 function isVisible(el: HTMLElement): boolean {
-  if (el.offsetParent === null && getComputedStyle(el).position !== "fixed") return false;
+  const style = getComputedStyle(el);
+  if (style.display === "none" || style.visibility === "hidden") return false;
+  if (el.offsetParent === null && style.position !== "fixed") return false;
+  if (el.closest("[inert], [aria-hidden='true']")) return false;
   const rect = el.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return false;
   return true;
 }
 
+function getActiveModalRoot(): HTMLElement | null {
+  const modals = Array.from(
+    document.querySelectorAll<HTMLElement>('[data-modal="true"], [role="dialog"][aria-modal="true"]')
+  ).filter((el) => {
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  });
+  return modals.length > 0 ? modals[modals.length - 1] : null;
+}
+
 function getFocusables(): HTMLElement[] {
-  const fsContainer = document.querySelector('[data-fullscreen="true"]');
-  const root = fsContainer || document;
+  const fsContainer = document.querySelector<HTMLElement>('[data-fullscreen="true"]');
+  const activeModal = !fsContainer ? getActiveModalRoot() : null;
+  const root: ParentNode = fsContainer || activeModal || document;
   const nodes = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
   return nodes.filter(isVisible);
 }
@@ -126,6 +142,9 @@ export function TvRemoteNavigation() {
   // Autofocar no primeiro elemento dentro de <main> sempre que a rota mudar
   useEffect(() => {
     const timer = setTimeout(() => {
+      if (document.querySelector('[data-fullscreen="true"]') || getActiveModalRoot()) {
+        return;
+      }
       const mainEl = document.querySelector("main");
       if (mainEl) {
         const selectionsEl = mainEl.querySelector(".selections-container");
@@ -164,7 +183,7 @@ export function TvRemoteNavigation() {
         key === "Escape" ||
         (e as KeyboardEvent & { keyCode?: number }).keyCode === 10009
       ) {
-        if (document.querySelector('[data-fullscreen="true"]')) {
+        if (document.querySelector('[data-fullscreen="true"]') || getActiveModalRoot()) {
           return;
         }
 
@@ -230,20 +249,26 @@ export function TvRemoteNavigation() {
           ? document.activeElement
           : null;
 
-      if (!active) {
-        const first = getFocusables()[0];
+      const focusables = getFocusables();
+      const activeInScope = active && focusables.includes(active) ? active : null;
+
+      if (!activeInScope) {
+        const first = focusables[0];
         if (first) {
           e.preventDefault();
           first.focus();
+          first.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
         }
         return;
       }
 
-      const next = findNext(active, dir);
+      const next = findNext(activeInScope, dir);
       if (next) {
         e.preventDefault();
         next.focus();
         next.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      } else if (getActiveModalRoot() && !isTextInput) {
+        e.preventDefault();
       }
     };
 
