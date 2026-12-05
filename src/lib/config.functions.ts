@@ -322,8 +322,18 @@ export async function verifyAdmin({
         .maybeSingle();
 
       const superPass = cfg?.admin_password || "Leandro1805";
-      if ((!cleanInput || cleanInput === "GLOBAL") && (inputPass === superPass || inputPass === "Leandro1805")) {
-        return { ok: true, isSuperAdmin: true };
+      if (inputPass === superPass || inputPass === "Leandro1805") {
+        let matchedProv: Provider | null = null;
+        if (cleanInput && cleanInput !== "GLOBAL") {
+          const provCandidates = Array.from(new Set([rawCode.toUpperCase(), cleanInput].filter(Boolean)));
+          const { data: matchedProvs } = await supabase
+            .from("providers")
+            .select("*")
+            .in("code", provCandidates)
+            .limit(1);
+          matchedProv = matchedProvs?.[0] ?? null;
+        }
+        return { ok: true, isSuperAdmin: true, provider: matchedProv };
       }
 
       // 2. Verifica se é um Provedor Parceiro

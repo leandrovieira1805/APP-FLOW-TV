@@ -491,9 +491,9 @@ function AdminPage() {
       setIsSuperAdmin(res.isSuperAdmin);
       setCurrentProvider(res.provider || null);
 
-      const initialScope = res.isSuperAdmin ? "global" : res.provider?.code || "global";
+      const initialScope = res.provider?.code || "global";
       setSelectedScope(initialScope);
-      setActiveTab(res.isSuperAdmin ? "providers" : "settings");
+      setActiveTab(res.provider?.code || !res.isSuperAdmin ? "settings" : "providers");
       await loadIntoForm(initialScope, res.isSuperAdmin);
 
       if (res.isSuperAdmin) {
@@ -974,26 +974,44 @@ function AdminPage() {
         {/* ABA 2: CONFIGURAÇÕES & DNS                               */}
         {/* ======================================================== */}
         <TabsContent value="settings" className="space-y-6 mx-auto max-w-2xl">
-          <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 flex items-center justify-between">
+          <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-primary uppercase">Escopo em Edição:</p>
               <p className="text-sm font-bold text-foreground">
                 {selectedScope === "global"
-                  ? "🌐 Padrão Geral (Global)"
+                  ? "🌐 Padrão Geral (Global — não altera provedores cadastrados)"
                   : selectedScope === "ALL"
                   ? "⚠️ Todos os Clientes (Apenas Leitura)"
                   : `🏢 Provedor: ${selectedScope} ${providersList.find(p => p.code === selectedScope)?.name ? `(${providersList.find(p => p.code === selectedScope)?.name})` : ""}`}
               </p>
             </div>
-            {selectedScope === "ALL" ? (
-              <span className="text-xs font-semibold text-amber-400">
-                Selecione um provedor acima para editar
-              </span>
-            ) : selectedScope !== "global" ? (
+            {isSuperAdmin ? (
+              <div className="flex items-center gap-2 rounded-xl border border-primary/30 bg-card px-3 py-2">
+                <span className="text-xs font-semibold text-muted-foreground">Alterar para:</span>
+                <select
+                  value={selectedScope}
+                  onChange={async (e) => {
+                    const newScope = e.target.value;
+                    setSelectedScope(newScope);
+                    await loadIntoForm(newScope);
+                  }}
+                  className="bg-transparent text-xs font-bold text-primary focus:outline-none cursor-pointer"
+                >
+                  <option value="global" className="bg-card text-foreground">
+                    🌐 Padrão Geral (Global)
+                  </option>
+                  {providersList.map((p) => (
+                    <option key={p.code} value={p.code} className="bg-card text-foreground">
+                      🏢 {p.code} - {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
               <span className="text-xs text-muted-foreground">
                 Configurações exclusivas para o provedor {selectedScope}
               </span>
-            ) : null}
+            )}
           </div>
 
           {/* DNS Inputs */}
