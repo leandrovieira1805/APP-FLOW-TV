@@ -79,13 +79,36 @@ export default {
       }
 
       try {
-        const upstream = await fetch(targetUrl.toString(), {
+        const fetchOpts = {
           method: "GET",
           headers: {
             "User-Agent": "IPTVSmartersPlayer/1.0.0 (Linux; Android 10)",
             Accept: "application/json, text/javascript, */*; q=0.01",
           },
-        });
+          redirect: "follow",
+        };
+        let upstream;
+        try {
+          upstream = await fetch(targetUrl.toString(), fetchOpts);
+        } catch (fetchErr) {
+          if (targetUrl.protocol === "https:") {
+            const httpUrl = targetUrl.toString().replace(/^https:\/\//i, "http://").replace(/:443(?=\/|$)/, ":80");
+            upstream = await fetch(httpUrl, fetchOpts);
+          } else {
+            throw fetchErr;
+          }
+        }
+
+        // Se retornar erro de SSL do Cloudflare (525/526) em HTTPS, tenta via HTTP
+        if ((upstream.status === 525 || upstream.status === 526) && targetUrl.protocol === "https:") {
+          try {
+            const httpUrl = targetUrl.toString().replace(/^https:\/\//i, "http://").replace(/:443(?=\/|$)/, ":80");
+            const httpRes = await fetch(httpUrl, fetchOpts);
+            if (httpRes.ok || httpRes.status < 500) {
+              upstream = httpRes;
+            }
+          } catch {}
+        }
 
         const data = await upstream.text();
         return new Response(data, {

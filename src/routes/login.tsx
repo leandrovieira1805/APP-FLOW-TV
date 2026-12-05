@@ -78,7 +78,13 @@ function LoginPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { login, logout, account, ready } = useAccount();
-  const { settings } = useSettings();
+  const [providerCode, setProviderCode] = useState<string>(() => {
+    return getStoredProviderCode();
+  });
+  const [providerInput, setProviderInput] = useState<string>(() => {
+    return getStoredProviderCode();
+  });
+  const { settings } = useSettings(providerCode || undefined);
   const auth = useAuth();
   const adminSettings = settings as typeof settings & {
     banner?: string;
@@ -113,12 +119,6 @@ function LoginPage() {
 
   // Provedor ativo / Código de Parceiro
   const isHardcodedProvider = Boolean(HARDCODED_PROVIDER_CODE);
-  const [providerCode, setProviderCode] = useState<string>(() => {
-    return getStoredProviderCode();
-  });
-  const [providerInput, setProviderInput] = useState<string>(() => {
-    return getStoredProviderCode();
-  });
   const [providerValid, setProviderValid] = useState<boolean | null>(null);
   const [validatingProvider, setValidatingProvider] = useState(false);
 
@@ -853,7 +853,11 @@ function LoginPage() {
                   type="button"
                   onClick={() => {
                     setShowCreateModal(false);
-                    executeLogin(createdTrial.username, createdTrial.password);
+                    executeLogin(
+                      createdTrial.username,
+                      createdTrial.password,
+                      providerCode || providerInput.trim().toUpperCase() || "GLOBAL"
+                    );
                   }}
                   style={{
                     background: "linear-gradient(90deg, #10B981 0%, #059669 100%)",

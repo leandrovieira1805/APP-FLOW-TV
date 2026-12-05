@@ -83,14 +83,35 @@ export async function onRequest(context) {
   }
 
   try {
-    const upstream = await fetch(target.toString(), {
+    const fetchOpts = {
       redirect: "follow",
       headers: {
         "User-Agent": "IPTVSmartersPlayer/1.0.0 (Linux; Android 10)",
         Accept: "*/*",
         Referer: `${baseUrl.origin}/`,
       },
-    });
+    };
+    let upstream;
+    try {
+      upstream = await fetch(target.toString(), fetchOpts);
+    } catch (fetchErr) {
+      if (target.protocol === "https:") {
+        const httpUrl = target.toString().replace(/^https:\/\//i, "http://").replace(/:443(?=\/|$)/, ":80");
+        upstream = await fetch(httpUrl, fetchOpts);
+      } else {
+        throw fetchErr;
+      }
+    }
+
+    if ((upstream.status === 525 || upstream.status === 526) && target.protocol === "https:") {
+      try {
+        const httpUrl = target.toString().replace(/^https:\/\//i, "http://").replace(/:443(?=\/|$)/, ":80");
+        const httpRes = await fetch(httpUrl, fetchOpts);
+        if (httpRes.ok || httpRes.status < 500) {
+          upstream = httpRes;
+        }
+      } catch {}
+    }
 
     const isJson = allowedPath === "player_api.php";
     const headers = new Headers(corsHeaders);

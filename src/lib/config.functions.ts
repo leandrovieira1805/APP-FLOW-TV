@@ -94,6 +94,7 @@ export async function validateProviderCode(code: string): Promise<{
   provider?: Provider;
   error?: string;
 }> {
+  const rawUpper = (code || "").trim().toUpperCase();
   const clean = cleanProviderCode(code);
   if (!clean || clean === "GLOBAL") {
     return { valid: true };
@@ -101,23 +102,25 @@ export async function validateProviderCode(code: string): Promise<{
 
   if (useSupabase && supabase) {
     try {
-      const { data: prov, error } = await supabase
+      const candidates = Array.from(new Set([rawUpper, clean].filter(Boolean)));
+      const { data: provs, error } = await supabase
         .from("providers")
         .select("*")
-        .or(`code.eq.${clean},code.ilike.${clean}`)
-        .maybeSingle();
+        .in("code", candidates)
+        .limit(1);
+      const prov = provs?.[0] ?? null;
 
       if (error || !prov) {
         return {
           valid: false,
-          error: `Provedor "${clean}" não encontrado. Digite o código exato cadastrado.`,
+          error: `Provedor "${rawUpper || clean}" não encontrado. Digite o código exato cadastrado.`,
         };
       }
 
       if (prov.status === "suspended") {
         return {
           valid: false,
-          error: `O provedor "${clean}" está suspenso pelo administrador.`,
+          error: `O provedor "${prov.code}" está suspenso pelo administrador.`,
         };
       }
 
@@ -137,18 +140,21 @@ export async function validateProviderCode(code: string): Promise<{
  * Se o Supabase estiver indisponível ou sem a tabela, usa o cache local (localStorage).
  */
 export async function getConfig(customCode?: string): Promise<PublicConfig> {
-  const code = cleanProviderCode(customCode || getStoredProviderCode() || "global");
+  const rawInput = (customCode || getStoredProviderCode() || "global").trim().toUpperCase();
+  const code = cleanProviderCode(rawInput);
   let providerInfo: Provider | null = null;
 
   if (useSupabase && supabase) {
     try {
       // 1. Se for um código de provedor específico (diferente de 'GLOBAL')
       if (code !== "GLOBAL") {
-        const { data: prov } = await supabase
+        const provCandidates = Array.from(new Set([rawInput, code].filter(Boolean)));
+        const { data: provs } = await supabase
           .from("providers")
           .select("*")
-          .or(`code.eq.${code},code.ilike.${code}`)
-          .maybeSingle();
+          .in("code", provCandidates)
+          .limit(1);
+        const prov = provs?.[0] ?? null;
 
         // Se o código digitado NÃO existir na tabela providers, NÃO entrega configurações globais!
         if (!prov) {
@@ -182,15 +188,17 @@ export async function getConfig(customCode?: string): Promise<PublicConfig> {
           };
         }
 
-        // Busca configurações do provedor
-        const provNameFilter = prov.name ? `,id.eq.${prov.name},id.ilike.${prov.name}` : "";
-        const { data: provConfig } = await supabase
+        // Busca configurações do provedor (suportando código exato, normalizado e nome legado)
+        const configIds = Array.from(
+          new Set([prov.code, rawInput, code, prov.name].filter((v): v is string => Boolean(v && v.trim())))
+        );
+        const { data: provConfigs } = await supabase
           .from("app_config")
           .select("*")
-          .or(`id.eq.${code},id.ilike.${code}${provNameFilter}`)
+          .in("id", configIds)
           .order("updated_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
+          .limit(1);
+        const provConfig = provConfigs?.[0] ?? null;
 
         if (provConfig) {
           let rawDns = provConfig.dns_list;

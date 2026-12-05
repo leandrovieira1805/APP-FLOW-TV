@@ -101,11 +101,9 @@ export class FlowApiError extends Error {
 
 export function normalizeBase(input: string): string {
   let v = input.trim().replace(/\/+$/, "");
-  const isHttpsPage = typeof window !== "undefined" && window.location.protocol === "https:";
+  if (!v) return "";
   if (!/^https?:\/\//i.test(v)) {
-    v = (isHttpsPage ? "https://" : "http://") + v;
-  } else if (isHttpsPage && v.startsWith("http://")) {
-    v = v.replace("http://", "https://");
+    v = "http://" + v;
   }
   // Remove :80 se a URL for https:// (porta 80 é HTTP puro e causa ERR_SSL_PROTOCOL_ERROR em HTTPS)
   if (v.startsWith("https://")) {
@@ -117,16 +115,18 @@ export function normalizeBase(input: string): string {
 async function apiCall<T>(account: Account, params: Record<string, string>): Promise<T> {
   let res: Response | null = null;
   const isNative = Capacitor.isNativePlatform();
-  const isHttpsPage = typeof window !== "undefined" && window.location.protocol === "https:";
-  let targetBase = isHttpsPage && account.base.startsWith("http://")
-    ? account.base.replace("http://", "https://")
-    : account.base;
+  let targetBase = account.base;
   if (targetBase.startsWith("https://")) {
     targetBase = targetBase.replace(/:80(?=\/|$)/, "");
   }
+  const proxyOrigin =
+    typeof window !== "undefined" &&
+    (isNative || window.location.hostname === "localhost" || window.location.protocol === "http:")
+      ? WORKER_BASE
+      : "";
 
   // 1. Chamada direta: se for nativo (Android) OU se o servidor for HTTPS (ex: zero1.shop)
-  // Como o zero1.shop tem CORS liberado, baixar diretamente evita o limite de 6MB da Netlify Function (VOD tem 12MB!)
+  // Como o zero1.shop tem CORS liberado, baixar diretamente evita overhead no proxy
   if (isNative || targetBase.startsWith("https://")) {
     try {
       const url = new URL("/player_api.php", targetBase);
@@ -146,14 +146,14 @@ async function apiCall<T>(account: Account, params: Record<string, string>): Pro
         res = directRes;
       }
     } catch (e) {
-      /* direct fetch failed (ex: CORS em outro provedor), tenta o proxy */
+      /* direct fetch failed (ex: CORS ou SSL inválido), tenta o proxy */
     }
   }
 
-  // 2. Se a chamada direta não funcionou ou se for HTTP em página HTTP, tenta o proxy Netlify
+  // 2. Se a chamada direta não funcionou ou se for HTTP em página HTTPS, usa o proxy Worker
   if (!res) {
     try {
-      res = await fetch("/api/public/xtream", {
+      res = await fetch(`${proxyOrigin}/api/public/xtream`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -229,8 +229,17 @@ async function apiCall<T>(account: Account, params: Record<string, string>): Pro
 
   let payload: any;
   try {
-    payload = await res.json();
-  } catch {
+    const rawText = await res.text();
+    try {
+      payload = JSON.parse(rawText);
+    } catch {
+      if (/INVALID_CREDENTIALS|Username or password is invalid/i.test(rawText)) {
+        throw new FlowApiError("INVALID_USER");
+      }
+      throw new FlowApiError("UNKNOWN");
+    }
+  } catch (err) {
+    if (err instanceof FlowApiError) throw err;
     throw new FlowApiError("UNKNOWN");
   }
 
@@ -354,6 +363,9 @@ export async function authenticateWithDnsFallback(
     if (norm.startsWith("http://")) {
       const httpsVersion = norm.replace("http://", "https://").replace(/:80(?=\/|$)/, "");
       expandedBases.push(httpsVersion);
+    } else if (norm.startsWith("https://")) {
+      const httpVersion = norm.replace("https://", "http://").replace(/:443(?=\/|$)/, ":80");
+      expandedBases.push(httpVersion);
     }
   }
   const normalizedBases = Array.from(new Set(expandedBases));
