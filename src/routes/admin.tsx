@@ -210,6 +210,7 @@ function ImageField({
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) onFile(f);
+              e.target.value = "";
             }}
           />
         </div>
@@ -232,6 +233,7 @@ function AdminPage() {
   });
   const [currentProvider, setCurrentProvider] = useState<Provider | null>(null);
   const [selectedScope, setSelectedScope] = useState<string>("global");
+  const [activeTab, setActiveTab] = useState<string>("providers");
 
   const [providersList, setProvidersList] = useState<Provider[]>([]);
   const [loadingProviders, setLoadingProviders] = useState(false);
@@ -491,6 +493,7 @@ function AdminPage() {
 
       const initialScope = res.isSuperAdmin ? "global" : res.provider?.code || "global";
       setSelectedScope(initialScope);
+      setActiveTab(res.isSuperAdmin ? "providers" : "settings");
       await loadIntoForm(initialScope, res.isSuperAdmin);
 
       if (res.isSuperAdmin) {
@@ -521,12 +524,16 @@ function AdminPage() {
 
     setSaving(true);
     try {
+      const validBanners = form.banners
+        .map((b) => ({ image: (b?.image || "").trim(), link: b?.link?.trim() || "" }))
+        .filter((b) => Boolean(b.image));
+
       const optimisticSettings = {
         logo: form.logo ?? undefined,
         background: form.background ?? undefined,
         banner: form.banner ?? undefined,
         bannerLink: form.bannerLink,
-        banners: form.banners.length > 0 ? form.banners : undefined,
+        banners: validBanners.length > 0 ? validBanners : undefined,
         dnsList: form.dns.filter(Boolean),
         paymentInfo: form.paymentInfo,
         paymentStatus: form.paymentStatus,
@@ -540,7 +547,7 @@ function AdminPage() {
           background: form.background ?? null,
           banner: form.banner ?? null,
           bannerLink: form.bannerLink,
-          banners: form.banners.length > 0 ? form.banners : null,
+          banners: validBanners.length > 0 ? validBanners : null,
           dnsList: form.dns,
           paymentInfo: form.paymentInfo,
           paymentStatus: form.paymentStatus,
@@ -549,9 +556,7 @@ function AdminPage() {
       });
 
       qc.setQueryData(["app-config", targetScope], optimisticSettings);
-      if (targetScope === "global") {
-        saveSettings(optimisticSettings);
-      }
+      saveSettings(optimisticSettings, targetScope);
 
       toast.success("Configurações salvas com sucesso!", {
         description: `Alterações salvas para: ${targetScope === "global" ? "Padrão Geral (Global)" : targetScope}`,
@@ -721,7 +726,7 @@ function AdminPage() {
       </div>
 
       {/* Tabs */}
-      <Tabs defaultValue={isSuperAdmin ? "providers" : "settings"} className="relative z-10 space-y-6">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="relative z-10 space-y-6">
         <TabsList className="w-full sm:w-auto flex justify-start">
           {isSuperAdmin && (
             <TabsTrigger value="providers" className="flex items-center gap-2">
@@ -921,6 +926,19 @@ function AdminPage() {
                           </td>
                           <td className="px-4 py-3 text-right">
                             <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                title="Configurar DNS, Logo e Anúncios deste Provedor"
+                                onClick={async () => {
+                                  setSelectedScope(prov.code);
+                                  await loadIntoForm(prov.code);
+                                  setActiveTab("settings");
+                                }}
+                                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-primary/30 bg-primary/10 text-xs font-semibold text-primary hover:bg-primary/20 cursor-pointer"
+                              >
+                                <Settings className="h-3.5 w-3.5" />
+                                <span>DNS / Anúncios</span>
+                              </button>
                               <button
                                 type="button"
                                 title="Editar Provedor"

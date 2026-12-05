@@ -157,21 +157,21 @@ function Home() {
       <AppShell>
         {/* Ad banner — at the top */}
         {(() => {
-          // Tenta banners múltiplos primeiro, senão usa o banner único
+          // Tenta banners múltiplos válidos primeiro, senão usa o banner único
           let bannersList: Array<{ image: string; link?: string }> = [];
-          
+
           if (settings.banners && Array.isArray(settings.banners) && settings.banners.length > 0) {
-            bannersList = settings.banners.filter((b: any) => {
-              // More flexible check for banner image
-              return b.image || b.banner || b.src || b.url;
-            }).map((b: any) => ({
-              image: b.image || b.banner || b.src || b.url,
-              link: b.link || b.href || b.url
-            }));
-          } else if (settings.banner) {
-            bannersList = [{ image: settings.banner, link: settings.bannerLink }];
+            bannersList = settings.banners
+              .map((b: any) => ({
+                image: String(b?.image || b?.banner || b?.src || b?.url || "").trim(),
+                link: b?.link || b?.href || b?.url,
+              }))
+              .filter((b) => Boolean(b.image));
           }
-          
+          if (bannersList.length === 0 && settings.banner && settings.banner.trim()) {
+            bannersList = [{ image: settings.banner.trim(), link: settings.bannerLink }];
+          }
+
           if (bannersList.length > 0) {
             return (
               <div className="px-4 pt-6 lg:px-12 mb-6">
@@ -179,17 +179,8 @@ function Home() {
               </div>
             );
           }
-          
-          // Debug banner placeholder
-          return (
-            <div className="px-4 pt-6 lg:px-12 mb-6">
-              <div className="relative overflow-hidden rounded-2xl border border-dashed border-primary/30 p-8 text-center">
-                <p className="text-muted-foreground">
-                  Nenhum banner encontrado. Adicione um na página /admin!
-                </p>
-              </div>
-            </div>
-          );
+
+          return null;
         })()}
 
         <div className="space-y-10 px-4 py-8 lg:px-12">
@@ -440,30 +431,32 @@ function StreamingRow() {
 
 function AdBanner({ banners }: { banners: Array<{ image: string; link?: string }> }) {
   // Filtra apenas banners válidos
-  const validBanners = banners.filter(b => b && b.image && b.image.trim());
-  
-  if (validBanners.length === 0) return null;
-  
+  const validBanners = banners.filter((b) => b && b.image && b.image.trim());
+
   const [currentIndex, setCurrentIndex] = useState(0);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
 
+  const safeIndex = validBanners.length > 0 ? currentIndex % validBanners.length : 0;
+  const currentBanner = validBanners[safeIndex];
+  const currentImage = currentBanner?.image;
+
   // Preload da próxima imagem para eliminar delay na transição
   useEffect(() => {
     if (validBanners.length <= 1) return;
-    const nextIndex = (currentIndex + 1) % validBanners.length;
+    const nextIndex = (safeIndex + 1) % validBanners.length;
     const img = new Image();
     img.src = validBanners[nextIndex].image;
-  }, [currentIndex, validBanners]);
+  }, [safeIndex, validBanners]);
 
   useEffect(() => {
-    // Reset estado ao trocar de banner
+    // Reset estado ao trocar de banner ou quando o admin atualizar a imagem
     setImageLoaded(false);
     setImageError(false);
-  }, [currentIndex]);
+  }, [safeIndex, currentImage]);
 
-  // Se imagem falhou, pula automaticamente para o pr??ximo banner em 500ms
+  // Se imagem falhou, pula automaticamente para o próximo banner em 500ms
   useEffect(() => {
     if (!imageError) return;
     if (validBanners.length <= 1) return;
@@ -485,7 +478,7 @@ function AdBanner({ banners }: { banners: Array<{ image: string; link?: string }
     return () => clearInterval(interval);
   }, [validBanners.length]);
 
-  const currentBanner = validBanners[currentIndex];
+  if (!currentBanner) return null;
 
   const content = (
     <div

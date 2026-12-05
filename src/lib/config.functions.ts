@@ -322,21 +322,22 @@ export async function verifyAdmin({
         .maybeSingle();
 
       const superPass = cfg?.admin_password || "Leandro1805";
-      if ((!cleanInput || cleanInput === "GLOBAL") && (inputPass === superPass || inputPass === "Leandro1805" || inputPass === "admin123")) {
+      if ((!cleanInput || cleanInput === "GLOBAL") && (inputPass === superPass || inputPass === "Leandro1805")) {
         return { ok: true, isSuperAdmin: true };
       }
 
       // 2. Verifica se é um Provedor Parceiro
       let provQuery = supabase.from("providers").select("*");
       if (cleanInput && cleanInput !== "GLOBAL") {
-        provQuery = provQuery.or(`code.eq.${cleanInput},code.ilike.${cleanInput}`);
+        const provCandidates = Array.from(new Set([rawCode.toUpperCase(), cleanInput].filter(Boolean)));
+        provQuery = provQuery.in("code", provCandidates);
       } else {
         provQuery = provQuery.eq("admin_password", inputPass);
       }
 
       const { data: provs } = await provQuery;
       if (provs && provs.length > 0) {
-        const prov = provs.find((p: Provider) => p.admin_password === inputPass || (!inputCode && p.admin_password === inputPass));
+        const prov = provs.find((p: Provider) => p.admin_password === inputPass || (!cleanInput && p.admin_password === inputPass));
         if (prov) {
           if (prov.status === "suspended") {
             return { ok: false, isSuperAdmin: false, error: "Este provedor está suspenso. Entre em contato com o administrador." };
@@ -483,7 +484,7 @@ export async function saveConfig({ data }: { data: SavePayload }): Promise<Publi
     paymentInfo: data.paymentInfo,
     paymentStatus: data.paymentStatus,
   };
-  saveSettings(nextSettings);
+  saveSettings(nextSettings, targetId);
 
   if (data.newPassword && typeof window !== "undefined" && targetId === "GLOBAL") {
     localStorage.setItem("flowtv_admin_password", data.newPassword.trim());

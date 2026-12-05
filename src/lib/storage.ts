@@ -96,18 +96,26 @@ export interface AppSettings {
 
 export const SETTINGS_EVENT = "flowtv:settings";
 
-export function loadSettings(): AppSettings {
+export function loadSettings(scope?: string): AppSettings {
   if (!isBrowser) return {};
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    return raw ? (JSON.parse(raw) as AppSettings) : {};
+    const cleanScope = (scope || "GLOBAL").trim().toUpperCase();
+    const scopedRaw = localStorage.getItem(`${SETTINGS_KEY}.${cleanScope}`);
+    if (scopedRaw) return JSON.parse(scopedRaw) as AppSettings;
+    if (cleanScope === "GLOBAL") {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      return raw ? (JSON.parse(raw) as AppSettings) : {};
+    }
+    return {};
   } catch {
     return {};
   }
 }
-export function saveSettings(settings: AppSettings) {
+export function saveSettings(settings: AppSettings, scope?: string) {
   if (!isBrowser) return;
-  
+  const cleanScope = (scope || "GLOBAL").trim().toUpperCase();
+  const storageKey = cleanScope === "GLOBAL" ? SETTINGS_KEY : `${SETTINGS_KEY}.${cleanScope}`;
+
   // Clear old cache to free up space
   try {
     Object.keys(localStorage)
@@ -117,7 +125,7 @@ export function saveSettings(settings: AppSettings) {
   
   try {
     // Try to save normally
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    localStorage.setItem(storageKey, JSON.stringify(settings));
   } catch (e) {
     console.warn("Storage quota exceeded - trying safe save");
     
@@ -134,7 +142,7 @@ export function saveSettings(settings: AppSettings) {
           image: b.image?.startsWith('data:') ? undefined : b.image
         })).filter(b => b.image !== undefined) as Array<{ image: string; link?: string }>;
       }
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(safeSettings));
+      localStorage.setItem(storageKey, JSON.stringify(safeSettings));
     } catch (e2) {
       console.error("Storage still full - settings kept only in memory");
     }
