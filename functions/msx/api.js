@@ -270,7 +270,7 @@ export async function onRequest(context) {
     const provRes = await getProviderAndConfig(code);
     if (provRes.error) {
       return jsonResponse(
-        msxPromptPage("FLOW TV — Bloqueado", "Acesso indisponível", provRes.error, "Voltar", `menu:request:interaction:init@${origin}/msx/plugin.html`, "arrow-back", "#EF4444")
+        msxPromptPage("FLOW TV — Bloqueado", "Acesso indisponível", provRes.error, "Voltar", `menu:request:interaction:init@${origin}/msx/plugin`, "arrow-back", "#EF4444")
       );
     }
 
@@ -278,13 +278,13 @@ export async function onRequest(context) {
     const blockedCheck = await sbFetch(`app_users?or=(id.eq.${encodeURIComponent(userId)},username.eq.${encodeURIComponent(user)})&select=id,is_blocked&limit=1`);
     if (Array.isArray(blockedCheck) && blockedCheck[0]?.is_blocked) {
       return jsonResponse(
-        msxPromptPage("FLOW TV — Bloqueado", "Usuário bloqueado", "Sua conta foi bloqueada pelo administrador.", "Voltar", `menu:request:interaction:init@${origin}/msx/plugin.html`, "block", "#EF4444")
+        msxPromptPage("FLOW TV — Bloqueado", "Usuário bloqueado", "Sua conta foi bloqueada pelo administrador.", "Voltar", `menu:request:interaction:init@${origin}/msx/plugin`, "block", "#EF4444")
       );
     }
 
     if (!provRes.dnsList.length) {
       return jsonResponse(
-        msxPromptPage("FLOW TV — Erro", "Sem servidor DNS", "Nenhum servidor configurado para este provedor no painel Admin.", "Voltar", `menu:request:interaction:init@${origin}/msx/plugin.html`, "error", "#EF4444")
+        msxPromptPage("FLOW TV — Erro", "Sem servidor DNS", "Nenhum servidor configurado para este provedor no painel Admin.", "Voltar", `menu:request:interaction:init@${origin}/msx/plugin`, "error", "#EF4444")
       );
     }
 
@@ -348,7 +348,7 @@ export async function onRequest(context) {
         `Bem-vindo, ${user}!`,
         "Login confirmado. Clique no botão abaixo para abrir os Canais, Filmes e Séries.",
         "Abrir FLOW TV",
-        `menu:request:interaction:login:${sessionToken}@${origin}/msx/plugin.html`,
+        `menu:request:interaction:login:${sessionToken}@${origin}/msx/plugin`,
         "play-arrow",
         "#10B981"
       )
@@ -504,7 +504,7 @@ export async function onRequest(context) {
             title: sr.name,
             titleFooter: "Série",
             image: sr.cover || undefined,
-            action: `content:request:interaction:series:${sr.series_id}@${origin}/msx/plugin.html`,
+            action: `content:request:interaction:series:${sr.series_id}@${origin}/msx/plugin`,
           });
           if (msxItems.length >= 90) break;
         }
