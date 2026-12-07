@@ -214,7 +214,7 @@ function Home() {
 
           if (bannersList.length > 0) {
             return (
-              <div className="px-4 pt-6 lg:px-12 mb-6">
+              <div className="px-3 pt-2 lg:px-5 mb-4">
                 <AdBanner banners={bannersList} />
               </div>
             );
@@ -223,7 +223,7 @@ function Home() {
           return null;
         })()}
 
-        <div className="space-y-10 px-4 py-8 lg:px-12">
+        <div className="space-y-8 px-3 py-4 lg:px-5">
           
           <StreamingRow />
         {/* Continue watching */}
@@ -533,8 +533,9 @@ function AdBanner({ banners }: { banners: Array<{ image: string; link?: string }
 
   const content = (
     <div
-      className="relative w-full overflow-hidden rounded-2xl border border-primary/30 shadow-glow bg-black/20"
-      style={{ aspectRatio: '16/5', minHeight: '120px', maxHeight: '50vh' }}
+      className={`relative w-full overflow-hidden rounded-2xl border border-primary/30 shadow-glow bg-black/30 ${
+        !imageLoaded && !imageError ? "min-h-[140px]" : ""
+      }`}
     >
       <span className="absolute left-3 top-3 z-10 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/90">
         Anúncio
@@ -552,7 +553,7 @@ function AdBanner({ banners }: { banners: Array<{ image: string; link?: string }
           alt="Anúncio"
           fetchPriority="high"
           decoding="async"
-          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
+          className={`w-full h-auto max-h-[38vh] sm:max-h-[44vh] object-contain mx-auto block transition-opacity duration-300 ${
             isTransitioning || !imageLoaded ? 'opacity-0' : 'opacity-100'
           }`}
           onLoad={() => setImageLoaded(true)}

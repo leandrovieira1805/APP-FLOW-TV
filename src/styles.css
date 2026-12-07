@@ -253,7 +253,11 @@
 
 /* ── TV Safe Zone target layout (overscan protection) ───────────────────── */
 /* Ensure HTML and body occupy full physical TV screen without borders */
-html, body {
+html, body, #root {
+    width: 100%;
+    min-height: 100vh;
+    margin: 0;
+    padding: 0;
     background-color: var(--color-background);
     color: #FFFFFF;
     -webkit-font-smoothing: antialiased;
@@ -261,21 +265,21 @@ html, body {
 
 /* Sidebar safe padding */
 .tv-safe-sidebar {
-  padding-left: max(env(safe-area-inset-left, 0px), 3.5vw) !important;
-  padding-top: max(env(safe-area-inset-top, 0px), 4vh) !important;
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), 4vh) !important;
+  padding-left: env(safe-area-inset-left, 0px) !important;
+  padding-top: max(env(safe-area-inset-top, 0px), 12px) !important;
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px) !important;
 }
 
 /* Header safe padding */
 .tv-safe-header {
-  padding-top: max(env(safe-area-inset-top, 0px), 4vh) !important;
-  padding-right: max(env(safe-area-inset-right, 0px), 4.5vw) !important;
+  padding-top: max(env(safe-area-inset-top, 0px), 10px) !important;
+  padding-right: max(env(safe-area-inset-right, 0px), 16px) !important;
 }
 
 /* Main content safe padding */
 .tv-safe-main {
-  padding-right: max(env(safe-area-inset-right, 0px), 4.5vw) !important;
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), 4vh) !important;
+  padding-right: env(safe-area-inset-right, 0px) !important;
+  padding-bottom: env(safe-area-inset-bottom, 0px) !important;
 }
 
 /* ── Fullscreen & Native Player ────────────────────────────────────────── */
