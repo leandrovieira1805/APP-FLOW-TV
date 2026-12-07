@@ -2,6 +2,6 @@
   "name": "FLOW TV",
   "version": "1.0.0",
   "logo": "{PREFIX}{SERVER}/favicon.png",
-  "parameter": "menu:request:interaction:init@{PREFIX}{SERVER}/msx/plugin",
+  "parameter": "link:{PREFIX}{SERVER}/",
   "note": "FLOW TV — Canais ao Vivo, Filmes e Series"
 }
