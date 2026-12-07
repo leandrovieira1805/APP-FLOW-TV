@@ -79,6 +79,59 @@ export function cleanProviderCode(code?: string): string {
   return c || "GLOBAL";
 }
 
+export function getTodayDateStr(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+export function extractDateStr(val?: string | null): string {
+  if (!val) return "";
+  const match = String(val).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : "";
+}
+
+export function formatDateBR(val?: string | null): string {
+  const d = extractDateStr(val);
+  if (!d) return "Sem validade";
+  const [y, m, day] = d.split("-");
+  return `${day}/${m}/${y}`;
+}
+
+export function isProviderExpired(prov?: Pick<Provider, "expires_at"> | null): boolean {
+  const expDate = extractDateStr(prov?.expires_at);
+  if (!expDate) return false;
+  return getTodayDateStr() >= expDate;
+}
+
+export function addOneMonthToDateStr(currentVal?: string | null): string {
+  const todayStr = getTodayDateStr();
+  const existingStr = extractDateStr(currentVal);
+  const baseStr = existingStr && existingStr > todayStr ? existingStr : todayStr;
+  const [y, m, d] = baseStr.split("-").map(Number);
+  const targetMonthZero = m; // m is 1-12, so (m - 1) + 1 === m
+  const targetYear = y + Math.floor(targetMonthZero / 12);
+  const normalizedMonth = targetMonthZero % 12;
+  const maxDay = new Date(targetYear, normalizedMonth + 1, 0).getDate();
+  const finalDay = Math.min(d, maxDay);
+  return `${targetYear}-${String(normalizedMonth + 1).padStart(2, "0")}-${String(finalDay).padStart(2, "0")}`;
+}
+
+async function autoSuspendIfExpired(prov?: Partial<Provider> | null): Promise<boolean> {
+  if (!prov || !isProviderExpired(prov)) return false;
+  if (prov.status !== "suspended" && prov.code && useSupabase && supabase) {
+    try {
+      await supabase
+        .from("providers")
+        .update({ status: "suspended" })
+        .eq("code", prov.code);
+      prov.status = "suspended";
+    } catch (e) {
+      console.warn("autoSuspendIfExpired error:", e);
+    }
+  }
+  return true;
+}
+
 function normalizeDns(input: string): string {
   let v = input.trim().replace(/\/+$/, "");
   if (!v) return "";
@@ -114,6 +167,13 @@ export async function validateProviderCode(code: string): Promise<{
         return {
           valid: false,
           error: `Provedor "${rawUpper || clean}" não encontrado. Digite o código exato cadastrado.`,
+        };
+      }
+
+      if (await autoSuspendIfExpired(prov)) {
+        return {
+          valid: false,
+          error: `O provedor "${prov.code}" venceu em ${formatDateBR(prov.expires_at)} e foi bloqueado automaticamente.`,
         };
       }
 
@@ -173,8 +233,8 @@ export async function getConfig(customCode?: string): Promise<PublicConfig> {
 
         providerInfo = prov;
 
-        // Se estiver suspenso, não entrega DNS
-        if (prov.status === "suspended") {
+        // Se estiver vencido (bloqueio automático) ou suspenso, não entrega DNS
+        if ((await autoSuspendIfExpired(prov)) || prov.status === "suspended") {
           return {
             logo: null,
             background: null,
@@ -349,6 +409,13 @@ export async function verifyAdmin({
       if (provs && provs.length > 0) {
         const prov = provs.find((p: Provider) => p.admin_password === inputPass || (!cleanInput && p.admin_password === inputPass));
         if (prov) {
+          if (await autoSuspendIfExpired(prov)) {
+            return {
+              ok: false,
+              isSuperAdmin: false,
+              error: `Este provedor venceu em ${formatDateBR(prov.expires_at)} e foi bloqueado automaticamente.`,
+            };
+          }
           if (prov.status === "suspended") {
             return { ok: false, isSuperAdmin: false, error: "Este provedor está suspenso. Entre em contato com o administrador." };
           }
@@ -379,16 +446,24 @@ export async function checkUserAndProviderStatus(username: string, providerCode?
       const cleanUser = username.trim();
       const id = pCode && pCode !== "GLOBAL" ? `${cleanUser.toLowerCase()}__${pCode}` : cleanUser.toLowerCase();
 
-      // 1. Checa se o provedor ativo no app está suspenso
+      // 1. Checa se o provedor ativo no app está vencido ou suspenso
       if (pCode && pCode !== "GLOBAL") {
         const { data: prov } = await supabase
           .from("providers")
-          .select("status")
+          .select("code, status, expires_at")
           .eq("code", pCode)
           .maybeSingle();
 
-        if (prov && prov.status === "suspended") {
-          return { ok: false, message: `O provedor [${pCode}] está suspenso pelo administrador.` };
+        if (prov) {
+          if (await autoSuspendIfExpired(prov)) {
+            return {
+              ok: false,
+              message: `O provedor [${pCode}] venceu em ${formatDateBR(prov.expires_at)} e foi bloqueado automaticamente.`,
+            };
+          }
+          if (prov.status === "suspended") {
+            return { ok: false, message: `O provedor [${pCode}] está suspenso pelo administrador.` };
+          }
         }
       }
 
@@ -403,17 +478,25 @@ export async function checkUserAndProviderStatus(username: string, providerCode?
         return { ok: false, message: "Sua conta de usuário foi bloqueada pelo administrador." };
       }
 
-      // 3. Se o usuário estiver associado a um provedor no banco, checa se esse provedor está suspenso
+      // 3. Se o usuário estiver associado a um provedor no banco, checa se esse provedor está vencido ou suspenso
       const userProvCode = (user?.provider_code || "").trim().toUpperCase();
       if (userProvCode && userProvCode !== "GLOBAL" && userProvCode !== pCode) {
         const { data: prov } = await supabase
           .from("providers")
-          .select("status")
+          .select("code, status, expires_at")
           .eq("code", userProvCode)
           .maybeSingle();
 
-        if (prov && prov.status === "suspended") {
-          return { ok: false, message: `O provedor [${userProvCode}] está suspenso pelo administrador.` };
+        if (prov) {
+          if (await autoSuspendIfExpired(prov)) {
+            return {
+              ok: false,
+              message: `O provedor [${userProvCode}] venceu em ${formatDateBR(prov.expires_at)} e foi bloqueado automaticamente.`,
+            };
+          }
+          if (prov.status === "suspended") {
+            return { ok: false, message: `O provedor [${userProvCode}] está suspenso pelo administrador.` };
+          }
         }
       }
 
@@ -522,7 +605,27 @@ export async function fetchProvidersList(): Promise<Provider[]> {
         .order("created_at", { ascending: false });
 
       if (!error && Array.isArray(data)) {
-        return data;
+        const expiredActiveCodes: string[] = [];
+        const normalized = data.map((p: Provider) => {
+          if (p.status !== "suspended" && isProviderExpired(p)) {
+            expiredActiveCodes.push(p.code);
+            return { ...p, status: "suspended" as const };
+          }
+          return p;
+        });
+
+        if (expiredActiveCodes.length > 0) {
+          try {
+            await supabase
+              .from("providers")
+              .update({ status: "suspended" })
+              .in("code", expiredActiveCodes);
+          } catch (e) {
+            console.warn("fetchProvidersList auto-suspend error:", e);
+          }
+        }
+
+        return normalized;
       }
     } catch (e) {
       console.warn("fetchProvidersList error:", e);
@@ -538,6 +641,7 @@ export async function saveProvider(provider: Partial<Provider>): Promise<{ ok: b
     if (!cleanCode) return { ok: false, error: "Código do provedor é obrigatório." };
     if (!provider.name?.trim()) return { ok: false, error: "Nome do provedor é obrigatório." };
 
+    const dateStr = extractDateStr(provider.expires_at);
     const payload: any = {
       code: cleanCode,
       name: provider.name.trim(),
@@ -545,10 +649,12 @@ export async function saveProvider(provider: Partial<Provider>): Promise<{ ok: b
       credits_limit: Number(provider.credits_limit) || 50,
       status: provider.status || "active",
       notes: provider.notes || null,
+      expires_at: dateStr ? `${dateStr}T03:00:00.000Z` : null,
     };
 
-    if (provider.expires_at) {
-      payload.expires_at = provider.expires_at;
+    // Se a validade definida já venceu hoje ou antes, já salva como suspenso
+    if (dateStr && isProviderExpired({ expires_at: dateStr })) {
+      payload.status = "suspended";
     }
 
     const { error } = await supabase
@@ -559,6 +665,46 @@ export async function saveProvider(provider: Partial<Provider>): Promise<{ ok: b
     return { ok: true };
   } catch (e: any) {
     return { ok: false, error: e?.message || "Erro ao salvar provedor" };
+  }
+}
+
+export async function extendProviderOneMonth(code: string): Promise<{
+  ok: boolean;
+  expires_at?: string;
+  dateStr?: string;
+  error?: string;
+}> {
+  if (!useSupabase || !supabase) return { ok: false, error: "Supabase não conectado." };
+  try {
+    const cleanCode = code.trim().toUpperCase();
+    const { data: prov, error: fetchErr } = await supabase
+      .from("providers")
+      .select("code, expires_at, status")
+      .eq("code", cleanCode)
+      .maybeSingle();
+
+    if (fetchErr || !prov) {
+      return { ok: false, error: fetchErr?.message || "Provedor não encontrado." };
+    }
+
+    const nextDateStr = addOneMonthToDateStr(prov.expires_at);
+    const nextIso = `${nextDateStr}T03:00:00.000Z`;
+
+    const { error: updateErr } = await supabase
+      .from("providers")
+      .update({
+        expires_at: nextIso,
+        status: "active",
+      })
+      .eq("code", cleanCode);
+
+    if (updateErr) {
+      return { ok: false, error: updateErr.message };
+    }
+
+    return { ok: true, expires_at: nextIso, dateStr: nextDateStr };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || "Erro ao adicionar 1 mês de validade." };
   }
 }
 
@@ -655,16 +801,23 @@ export async function recordUserLogin(username: string, dnsBase: string, provide
         return { ok: false, message: "Acesso bloqueado pelo administrador. Fale com seu suporte." };
       }
 
-      // 2. Se pertencer a um provedor parceiro, valida se o provedor EXISTE e está ativo
+      // 2. Se pertencer a um provedor parceiro, valida se o provedor EXISTE, não venceu e está ativo
       if (pCode !== "GLOBAL") {
         const { data: prov } = await supabase
           .from("providers")
-          .select("status, credits_limit, credits_used")
+          .select("code, status, credits_limit, credits_used, expires_at")
           .eq("code", pCode)
           .maybeSingle();
 
         if (!prov) {
           return { ok: false, message: `Provedor "${pCode}" não encontrado. Verifique o código digitado.` };
+        }
+
+        if (await autoSuspendIfExpired(prov)) {
+          return {
+            ok: false,
+            message: `O provedor "${pCode}" venceu em ${formatDateBR(prov.expires_at)} e foi bloqueado automaticamente.`,
+          };
         }
 
         if (prov.status === "suspended") {

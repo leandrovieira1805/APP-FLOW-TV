@@ -49,6 +49,11 @@ import {
   saveProvider,
   deleteProvider,
   toggleProviderStatus,
+  extendProviderOneMonth,
+  extractDateStr,
+  formatDateBR,
+  isProviderExpired,
+  addOneMonthToDateStr,
   fetchUsersList,
   removeUser,
   toggleUserBlock,
@@ -336,6 +341,16 @@ function AdminPage() {
     if (success) {
       toast.success(`Status do provedor ${prov.code} alterado!`);
       await loadProviders();
+    }
+  };
+
+  const handleExtendOneMonth = async (prov: Provider) => {
+    const res = await extendProviderOneMonth(prov.code);
+    if (res.ok) {
+      toast.success(`Validade de ${prov.code} estendida até ${formatDateBR(res.dateStr)} (+1 mês)!`);
+      await loadProviders();
+    } else {
+      toast.error(res.error || `Erro ao estender validade de ${prov.code}.`);
     }
   };
 
@@ -843,6 +858,7 @@ function AdminPage() {
                       <th className="px-4 py-3">Senha Admin</th>
                       <th className="px-4 py-3">Créditos (Usados / Limite)</th>
                       <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Validade</th>
                       <th className="px-4 py-3 rounded-tr-lg text-right">Ações</th>
                     </tr>
                   </thead>
@@ -852,6 +868,16 @@ function AdminPage() {
                         100,
                         Math.round(((prov.credits_used || 0) / (prov.credits_limit || 1)) * 100)
                       );
+                      const expired = isProviderExpired(prov);
+                      const expDateStr = extractDateStr(prov.expires_at);
+                      let daysRemaining: number | null = null;
+                      if (expDateStr) {
+                        const [y, m, d] = expDateStr.split("-").map(Number);
+                        const expMidnight = new Date(y, m - 1, d).getTime();
+                        const now = new Date();
+                        const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+                        daysRemaining = Math.round((expMidnight - todayMidnight) / 86400000);
+                      }
                       return (
                         <tr key={prov.code} className="hover:bg-secondary/20 transition-colors">
                           <td className="px-4 py-3">
@@ -919,10 +945,54 @@ function AdminPage() {
                               ) : (
                                 <>
                                   <XCircle className="h-3 w-3" />
-                                  Suspenso
+                                  {expired ? "Vencido" : "Suspenso"}
                                 </>
                               )}
                             </button>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              <div className="space-y-0.5">
+                                <div
+                                  className={`text-xs font-semibold flex items-center gap-1 ${
+                                    expired
+                                      ? "text-destructive"
+                                      : daysRemaining !== null && daysRemaining <= 5
+                                      ? "text-amber-500"
+                                      : "text-foreground"
+                                  }`}
+                                >
+                                  <Calendar className="h-3.5 w-3.5 opacity-75" />
+                                  <span>{formatDateBR(prov.expires_at)}</span>
+                                </div>
+                                {expDateStr && (
+                                  <div
+                                    className={`text-[10px] font-medium ${
+                                      expired
+                                        ? "text-destructive"
+                                        : daysRemaining !== null && daysRemaining <= 5
+                                        ? "text-amber-500"
+                                        : "text-emerald-500"
+                                    }`}
+                                  >
+                                    {expired
+                                      ? "Bloqueado por vencimento"
+                                      : daysRemaining === 1
+                                      ? "Vence amanhã"
+                                      : `Restam ${daysRemaining} dias`}
+                                  </div>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                title="Adicionar +1 mês à validade e reativar provedor"
+                                onClick={() => handleExtendOneMonth(prov)}
+                                className="flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-[11px] font-bold text-emerald-500 hover:bg-emerald-500/20 transition-colors cursor-pointer shrink-0"
+                              >
+                                <Plus className="h-3 w-3" />
+                                <span>1 Mês</span>
+                              </button>
+                            </div>
                           </td>
                           <td className="px-4 py-3 text-right">
                             <div className="flex items-center justify-end gap-1.5">
@@ -1581,8 +1651,8 @@ function AdminPage() {
         </TabsContent>
       </Tabs>
 
-      {/* Modal: Cadastro/Edição de Provedor */}
-      {showProviderModal && (
+      {/* Modal: Cadastro/Edição de Provedor (Somente Super Admin) */}
+      {showProviderModal && isSuperAdmin && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm animate-in fade-in">
           <div className="relative w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-border pb-3">
@@ -1672,6 +1742,56 @@ function AdminPage() {
                   }
                   className="w-full rounded-xl border border-input bg-secondary/50 px-3.5 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
                 />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-muted-foreground uppercase">
+                  Validade do Provedor (Bloqueio Automático)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="date"
+                    value={extractDateStr(editingProvider?.expires_at)}
+                    onChange={(e) =>
+                      setEditingProvider((p) => ({
+                        ...p,
+                        expires_at: e.target.value || undefined,
+                      }))
+                    }
+                    className="flex-1 rounded-xl border border-input bg-secondary/50 px-3.5 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingProvider((p) => ({
+                        ...p,
+                        expires_at: addOneMonthToDateStr(p?.expires_at),
+                        status: "active",
+                      }))
+                    }
+                    className="flex items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs font-bold text-emerald-500 hover:bg-emerald-500/20 cursor-pointer shrink-0"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>1 Mês</span>
+                  </button>
+                  {extractDateStr(editingProvider?.expires_at) && (
+                    <button
+                      type="button"
+                      title="Remover validade (ilimitado)"
+                      onClick={() =>
+                        setEditingProvider((p) => ({
+                          ...p,
+                          expires_at: undefined,
+                        }))
+                      }
+                      className="rounded-xl border border-border px-2.5 py-2.5 text-xs text-muted-foreground hover:bg-secondary cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-muted-foreground/75">
+                  Ao chegar nesta data, o provedor é bloqueado automaticamente. Deixe vazio para sem validade.
+                </p>
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-muted-foreground uppercase">
