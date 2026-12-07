@@ -1,0 +1,6 @@
+{
+  "name": "FLOW TV",
+  "version": "1.0.0",
+  "parameter": "menu:request:interaction:init@{SERVER}/msx/plugin.html",
+  "note": "FLOW TV — Canais ao Vivo, Filmes e Series"
+}

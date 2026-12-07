@@ -1,5 +1,5 @@
 {
   "version": 1,
   "include": ["/*"],
-  "exclude": ["/assets/*", "/logos/*", "/uploads/*", "/favicon.ico", "/favicon.png", "/manifest.json"]
+  "exclude": ["/assets/*", "/logos/*", "/uploads/*", "/favicon.ico", "/favicon.png", "/manifest.json", "/msx/start.json", "/msx/plugin.html"]
 }

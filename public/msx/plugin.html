@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>FLOW TV — Media Station X Plugin</title>
+  <script type="text/javascript" src="https://msx.benzac.de/js/tvx-plugin.min.js"></script>
+  <script type="text/javascript">
+    (function () {
+      var STORAGE_KEY = "flowtv_msx_session";
+      var ORIGIN = window.location.origin;
+
+      function getSession() {
+        try {
+          var raw = localStorage.getItem(STORAGE_KEY);
+          return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function saveSession(obj) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
+        } catch (e) {}
+      }
+
+      function clearSession() {
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+        } catch (e) {}
+      }
+
+      function decodeB64Url(str) {
+        var b64 = str.replace(/-/g, "+").replace(/_/g, "/");
+        while (b64.length % 4) b64 += "=";
+        var bin = atob(b64);
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new TextDecoder("utf-8").decode(bytes);
+      }
+
+      function httpGetJson(url, cb) {
+        var xhr = new XMLHttpRequest();
+        xhr.open("GET", url, true);
+        xhr.onreadystatechange = function () {
+          if (xhr.readyState === 4) {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              try {
+                cb(null, JSON.parse(xhr.responseText));
+              } catch (err) {
+                cb(err, null);
+              }
+            } else {
+              cb(new Error("HTTP " + xhr.status), null);
+            }
+          }
+        };
+        xhr.send();
+      }
+
+      function buildLoginMenu(errorMsg) {
+        var items = [
+          {
+            label: "Entrar com Código do Provedor",
+            icon: "vpn-key",
+            data: "content:request:interaction:" + ORIGIN + "/msx/api?action=msx_step_user&code={INPUT}@https://msx.benzac.de/interaction/input.html"
+          },
+          {
+            label: "Entrar Sem Código (Global)",
+            icon: "person",
+            data: "content:request:interaction:" + ORIGIN + "/msx/api?action=msx_step_pass&code=GLOBAL&user={INPUT}@https://msx.benzac.de/interaction/input.html"
+          }
+        ];
+
+        if (errorMsg) {
+          items.unshift({
+            label: "Aviso: " + errorMsg,
+            icon: "warning",
+            data: {
+              headline: "Aviso",
+              items: [{ title: errorMsg, action: "none" }]
+            }
+          });
+        }
+
+        return {
+          headline: "FLOW TV",
+          logo: ORIGIN + "/favicon.png",
+          menu: items
+        };
+      }
+
+      function buildMainMenu(session) {
+        var searchUrl =
+          ORIGIN +
+          "/msx/api?action=msx_search&q={INPUT}&dns=" +
+          encodeURIComponent(session.dns) +
+          "&u=" +
+          encodeURIComponent(session.u) +
+          "&p=" +
+          encodeURIComponent(session.p);
+
+        return {
+          headline: "FLOW TV",
+          logo: session.logo || ORIGIN + "/favicon.png",
+          background: session.bg || undefined,
+          menu: [
+            {
+              label: "TV ao Vivo",
+              icon: "live-tv",
+              data: "request:interaction:cats:live"
+            },
+            {
+              label: "Filmes",
+              icon: "movie",
+              data: "request:interaction:cats:vod"
+            },
+            {
+              label: "Séries",
+              icon: "tv",
+              data: "request:interaction:cats:series"
+            },
+            {
+              label: "Buscar",
+              icon: "search",
+              data: "request:interaction:" + searchUrl + "@https://msx.benzac.de/interaction/search.html"
+            },
+            {
+              label: "Minha Conta (" + session.u + ")",
+              icon: "account-circle",
+              data: "request:interaction:account"
+            }
+          ]
+        };
+      }
+
+      function FlowTvHandler() {
+        this.init = function () {};
+        this.ready = function () {};
+
+        this.handleRequest = function (dataId, data, callback) {
+          if (dataId === "init") {
+            var sess = getSession();
+            if (!sess || !sess.dns || !sess.u || !sess.p) {
+              callback(buildLoginMenu());
+              return;
+            }
+            var checkUrl =
+              ORIGIN +
+              "/msx/api?action=check_status&code=" +
+              encodeURIComponent(sess.code || "GLOBAL") +
+              "&u=" +
+              encodeURIComponent(sess.u);
+            httpGetJson(checkUrl, function (err, res) {
+              if (!err && res && res.ok === false) {
+                clearSession();
+                callback(buildLoginMenu(res.error || "Acesso bloqueado."));
+              } else {
+                callback(buildMainMenu(sess));
+              }
+            });
+            return;
+          }
+
+          if (dataId.indexOf("login:") === 0) {
+            try {
+              var token = dataId.substring(6);
+              var parsed = JSON.parse(decodeB64Url(token));
+              saveSession(parsed);
+              callback(buildMainMenu(parsed));
+            } catch (e) {
+              callback(buildLoginMenu("Falha ao salvar sessão."));
+            }
+            return;
+          }
+
+          if (dataId === "logout") {
+            clearSession();
+            callback(buildLoginMenu());
+            return;
+          }
+
+          var session = getSession();
+          if (!session) {
+            callback({
+              headline: "Sessão expirada",
+              items: [
+                {
+                  title: "Faça login novamente",
+                  action: "menu:request:interaction:init@" + ORIGIN + "/msx/plugin.html"
+                }
+              ]
+            });
+            return;
+          }
+
+          if (dataId === "account") {
+            var expStr = "Ilimitado";
+            if (session.exp) {
+              try {
+                var d = new Date(Number(session.exp) * 1000);
+                expStr = d.toLocaleDateString("pt-BR");
+              } catch (e) {}
+            }
+            callback({
+              headline: "Minha Conta",
+              template: {
+                type: "separate",
+                layout: "0,0,12,2",
+                color: "msx-glass"
+              },
+              items: [
+                {
+                  headline: "Usuário: " + session.u,
+                  text: "Provedor: " + (session.code || "GLOBAL") + " • Vencimento: " + expStr,
+                  action: "none"
+                },
+                {
+                  type: "button",
+                  label: "Sair / Trocar Conta",
+                  icon: "exit-to-app",
+                  color: "#EF4444",
+                  action: "menu:request:interaction:logout@" + ORIGIN + "/msx/plugin.html"
+                }
+              ]
+            });
+            return;
+          }
+
+          if (dataId.indexOf("cats:") === 0) {
+            var type = dataId.substring(5);
+            var titleMap = { live: "TV ao Vivo — Categorias", vod: "Filmes — Categorias", series: "Séries — Categorias" };
+            var catUrl =
+              ORIGIN +
+              "/msx/api?action=categories&type=" +
+              encodeURIComponent(type) +
+              "&dns=" +
+              encodeURIComponent(session.dns) +
+              "&u=" +
+              encodeURIComponent(session.u) +
+              "&p=" +
+              encodeURIComponent(session.p);
+
+            httpGetJson(catUrl, function (err, res) {
+              if (err || !res || !res.ok) {
+                callback({ headline: "Erro ao carregar categorias", items: [] });
+                return;
+              }
+              var msxCats = [
+                {
+                  title: "Todos",
+                  icon: "apps",
+                  action: "content:request:interaction:items:" + type + ":all@" + ORIGIN + "/msx/plugin.html"
+                }
+              ];
+              var list = res.items || [];
+              for (var i = 0; i < list.length; i++) {
+                var c = list[i];
+                msxCats.push({
+                  title: c.category_name || "Categoria",
+                  icon: type === "live" ? "live-tv" : type === "vod" ? "movie" : "tv",
+                  action: "content:request:interaction:items:" + type + ":" + c.category_id + "@" + ORIGIN + "/msx/plugin.html"
+                });
+              }
+              callback({
+                headline: titleMap[type] || "Categorias",
+                template: {
+                  type: "default",
+                  layout: "0,0,4,1",
+                  color: "msx-glass"
+                },
+                items: msxCats
+              });
+            });
+            return;
+          }
+
+          if (dataId.indexOf("items:") === 0) {
+            var parts = dataId.split(":");
+            var itemType = parts[1] || "live";
+            var catId = parts[2] || "all";
+            var itemsUrl =
+              ORIGIN +
+              "/msx/api?action=items&type=" +
+              encodeURIComponent(itemType) +
+              "&catId=" +
+              encodeURIComponent(catId) +
+              "&dns=" +
+              encodeURIComponent(session.dns) +
+              "&u=" +
+              encodeURIComponent(session.u) +
+              "&p=" +
+              encodeURIComponent(session.p);
+
+            httpGetJson(itemsUrl, function (err, res) {
+              if (err || !res || !res.ok) {
+                callback({ headline: "Erro ao carregar conteúdo", items: [] });
+                return;
+              }
+              var rawItems = res.items || [];
+              var msxItems = [];
+              for (var i = 0; i < rawItems.length; i++) {
+                var it = rawItems[i];
+                if (itemType === "series") {
+                  msxItems.push({
+                    title: it.name,
+                    image: it.image || undefined,
+                    action: "content:request:interaction:series:" + it.id + "@" + ORIGIN + "/msx/plugin.html"
+                  });
+                } else {
+                  msxItems.push({
+                    title: it.name,
+                    image: it.image || undefined,
+                    action: "video:" + it.url
+                  });
+                }
+              }
+              callback({
+                headline: itemType === "live" ? "Canais" : itemType === "vod" ? "Filmes" : "Séries",
+                template: {
+                  type: "separate",
+                  layout: itemType === "live" ? "0,0,3,2" : "0,0,2,4",
+                  imageFiller: itemType === "live" ? "contain" : "cover"
+                },
+                items: msxItems
+              });
+            });
+            return;
+          }
+
+          if (dataId.indexOf("series:") === 0) {
+            var seriesId = dataId.substring(7);
+            var sUrl =
+              ORIGIN +
+              "/msx/api?action=series_info&seriesId=" +
+              encodeURIComponent(seriesId) +
+              "&dns=" +
+              encodeURIComponent(session.dns) +
+              "&u=" +
+              encodeURIComponent(session.u) +
+              "&p=" +
+              encodeURIComponent(session.p);
+
+            httpGetJson(sUrl, function (err, res) {
+              if (err || !res || !res.ok) {
+                callback({ headline: "Erro ao carregar episódios", items: [] });
+                return;
+              }
+              var eps = res.episodes || [];
+              var msxEps = [];
+              for (var i = 0; i < eps.length; i++) {
+                var ep = eps[i];
+                msxEps.push({
+                  title: ep.title,
+                  titleFooter: "Temporada " + ep.season,
+                  image: ep.image || undefined,
+                  action: "video:" + ep.url
+                });
+              }
+              callback({
+                headline: res.name || "Episódios",
+                template: {
+                  type: "separate",
+                  layout: "0,0,3,2",
+                  imageFiller: "cover"
+                },
+                items: msxEps
+              });
+            });
+            return;
+          }
+
+          callback(null);
+        };
+      }
+
+      TVXPluginTools.onReady(function () {
+        TVXInteractionPlugin.setupHandler(new FlowTvHandler());
+        TVXInteractionPlugin.init();
+      });
+    })();
+  </script>
+</head>
+<body></body>
+</html>
