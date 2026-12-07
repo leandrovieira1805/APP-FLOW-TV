@@ -49,6 +49,7 @@ try {
     <title>FLOW TV</title>
     <link rel="manifest" href="./manifest.json" />
     <link rel="icon" type="image/png" href="./favicon.png" />
+    <style>html,body{background-color:#070C1E;color:#fff;margin:0;}</style>
     ${cssFile ? `<link rel="stylesheet" href="./assets/${cssFile}" />` : ""}
     <script>
       window.$_TSR = {
@@ -178,12 +179,118 @@ function replaceColorMix(match, varName, pctStr) {
   return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${pct.toFixed(3)})`;
 }
 
+function unwrapAtLayer(css) {
+  let result = css;
+  let guard = 0;
+  while (result.includes("@layer") && guard < 20) {
+    guard++;
+    let out = "";
+    let i = 0;
+    let changed = false;
+    while (i < result.length) {
+      const idx = result.indexOf("@layer", i);
+      if (idx === -1) {
+        out += result.slice(i);
+        break;
+      }
+      out += result.slice(i, idx);
+      let j = idx + 6;
+      while (j < result.length && result[j] !== "{" && result[j] !== ";") {
+        j++;
+      }
+      if (j >= result.length) {
+        out += result.slice(idx);
+        break;
+      }
+      if (result[j] === ";") {
+        // Empty @layer statement like `@layer components;`
+        i = j + 1;
+        changed = true;
+        continue;
+      }
+      // Found `@layer ... {` -> find matching `}`
+      let depth = 1;
+      let k = j + 1;
+      let inStr = null;
+      while (k < result.length && depth > 0) {
+        const ch = result[k];
+        if (inStr) {
+          if (ch === "\\") {
+            k += 2;
+            continue;
+          }
+          if (ch === inStr) inStr = null;
+        } else {
+          if (ch === "'" || ch === '"') inStr = ch;
+          else if (ch === "{") depth++;
+          else if (ch === "}") depth--;
+        }
+        k++;
+      }
+      out += result.slice(j + 1, k - 1);
+      i = k;
+      changed = true;
+    }
+    result = out;
+    if (!changed) break;
+  }
+  return result;
+}
+
+function unwrapWhereSimple(css) {
+  // Replace `[hidden]:where(:not([hidden=until-found]))` with `[hidden]`
+  css = css.replace(/\[hidden\]:where\(:not\(\[hidden=until-found\]\)\)/g, "[hidden]");
+  // Unwrap `:where(.foo...)` -> `.foo...` for WebView < Chrome 88
+  let out = "";
+  let i = 0;
+  while (i < css.length) {
+    const idx = css.indexOf(":where(", i);
+    if (idx === -1) {
+      out += css.slice(i);
+      break;
+    }
+    out += css.slice(i, idx);
+    let depth = 1;
+    let k = idx + 7;
+    while (k < css.length && depth > 0) {
+      if (css[k] === "(") depth++;
+      else if (css[k] === ")") depth--;
+      k++;
+    }
+    const inner = css.slice(idx + 7, k - 1);
+    if (inner.includes(":not([hidden=until-found])") || inner.includes("select:is")) {
+      out += `:where(${inner})`;
+    } else {
+      out += inner;
+    }
+    i = k;
+  }
+  return out;
+}
+
 function processCss(content) {
-  // color-mix(in oklab, <color> <pct>%, transparent)
+  // 1. Unwrap @layer blocks so Android TV WebViews (< Chrome 99) parse all Tailwind v4 utilities
+  content = unwrapAtLayer(content);
+  // 2. Unwrap :where(...) for Android WebView (< Chrome 88)
+  content = unwrapWhereSimple(content);
+  // 3. Logical properties & modern unit fallbacks for older Android TV WebViews
+  content = content
+    .replace(/border-radius:3\.40282e38px/g, "border-radius:9999px")
+    .replace(/(^|[;{])inset:0(?=[;}])/g, "$1top:0;right:0;bottom:0;left:0")
+    .replace(/(^|[;{])inset-inline:0(?=[;}])/g, "$1left:0;right:0")
+    .replace(/(^|[;{])inset-block:0(?=[;}])/g, "$1top:0;bottom:0")
+    .replace(/(^|[;{])margin-inline:([^;{}]+)(?=[;}])/g, "$1margin-left:$2;margin-right:$2")
+    .replace(/(^|[;{])margin-block:([^;{}]+)(?=[;}])/g, "$1margin-top:$2;margin-bottom:$2")
+    .replace(/(^|[;{])padding-inline:([^;{}]+)(?=[;}])/g, "$1padding-left:$2;padding-right:$2")
+    .replace(/(^|[;{])padding-block:([^;{}]+)(?=[;}])/g, "$1padding-top:$2;padding-bottom:$2")
+    .replace(/(^|[;{])border-block-width:([^;{}]+)(?=[;}])/g, "$1border-top-width:$2;border-bottom-width:$2")
+    .replace(/(^|[;{])border-block-style:([^;{}]+)(?=[;}])/g, "$1border-top-style:$2;border-bottom-style:$2")
+    .replace(/translate:var\(--tw-translate-x\)\s+var\(--tw-translate-y\)/g, "transform:translate3d(var(--tw-translate-x,0),var(--tw-translate-y,0),0);translate:var(--tw-translate-x) var(--tw-translate-y)");
+  // 4. color-mix(in oklab, <color> <pct>%, transparent)
   content = content.replace(/color-mix\(in oklab,\s*([^,]+?)\s+(\d+(?:\.\d+)?)%,\s*transparent\)/g, replaceColorMix);
-  // color-mix(in oklab, transparent, <color> <pct>%)
+  // 5. color-mix(in oklab, transparent, <color> <pct>%)
   content = content.replace(/color-mix\(in oklab,\s*transparent,\s*([^,]+?)\s+(\d+(?:\.\d+)?)%\)/g, replaceColorMix);
-  // oklch fallbacks
+  // 6. oklch fallbacks
   for (const [pattern, replacement] of oklchFallbacks) {
     content = content.replace(pattern, replacement);
   }
