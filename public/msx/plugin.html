@@ -62,18 +62,26 @@
         var loginItems = [
           {
             type: "button",
-            layout: "1,1,10,2",
-            label: "Entrar com Código do Provedor",
-            icon: "vpn-key",
+            layout: "1,0,10,2",
+            label: "Abrir FLOW TV (Tela Original)",
+            icon: "launch",
             color: "#00E5FF",
+            action: "link:" + ORIGIN + "/"
+          },
+          {
+            type: "button",
+            layout: "1,2,10,2",
+            label: "Modo Nativo TV — Entrar com Provedor",
+            icon: "vpn-key",
+            color: "#10B981",
             action: "content:request:interaction:" + ORIGIN + "/msx/api?action=msx_step_user&code={INPUT}@https://msx.benzac.de/interaction/input.html"
           },
           {
             type: "button",
-            layout: "1,3,10,2",
-            label: "Entrar Sem Código (Global)",
+            layout: "1,4,10,2",
+            label: "Modo Nativo TV — Entrar Sem Código",
             icon: "person",
-            color: "#10B981",
+            color: "#3B82F6",
             action: "content:request:interaction:" + ORIGIN + "/msx/api?action=msx_step_pass&code=GLOBAL&user={INPUT}@https://msx.benzac.de/interaction/input.html"
           }
         ];
@@ -93,10 +101,10 @@
           logo: ORIGIN + "/favicon.png",
           menu: [
             {
-              label: "Entrar no FLOW TV",
-              icon: "login",
+              label: "Abrir Tela Original",
+              icon: "launch",
               data: {
-                headline: "FLOW TV — Acesso",
+                headline: "FLOW TV",
                 template: {
                   type: "separate",
                   layout: "0,0,12,6",
