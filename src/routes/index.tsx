@@ -11,7 +11,7 @@ import { getVodStreams, getSeries, getLiveStreams, proxiedImage, type Account, t
 import { useWatchHistory } from "../hooks/use-supabase-data";
 import { SplashPreloader } from "../components/SplashPreloader";
 import { useNetworkSpeed } from "../hooks/use-network-speed";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 export const Route = createFileRoute("/")({
@@ -41,6 +41,46 @@ function Home() {
 
   const [loadedPart2, setLoadedPart2] = useState(false);
   const [itemToRemove, setItemToRemove] = useState<{ contentType: "movie" | "series", contentId: number, title: string } | null>(null);
+  const removeModalCancelRef = useRef<HTMLButtonElement>(null);
+  const previousFocusBeforeRemoveRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!itemToRemove) {
+      if (previousFocusBeforeRemoveRef.current && document.contains(previousFocusBeforeRemoveRef.current)) {
+        const el = previousFocusBeforeRemoveRef.current;
+        previousFocusBeforeRemoveRef.current = null;
+        requestAnimationFrame(() => el.focus());
+      }
+      return;
+    }
+
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      previousFocusBeforeRemoveRef.current = document.activeElement;
+    }
+
+    const focusTimer = setTimeout(() => {
+      removeModalCancelRef.current?.focus();
+    }, 50);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" ||
+        e.key === "BrowserBack" ||
+        e.key === "GoBack" ||
+        (e as KeyboardEvent & { keyCode?: number }).keyCode === 10009
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        setItemToRemove(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+    };
+  }, [itemToRemove]);
 
   useEffect(() => {
     if (movies.data && series.data && !loadedPart2) {
@@ -215,21 +255,32 @@ function Home() {
 
         {/* Modal de confirmação */}
         {itemToRemove && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="remove-history-title"
+            data-modal="true"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          >
             <div className="w-full max-w-sm rounded-2xl bg-card border border-white/10 p-6 shadow-2xl">
-              <h3 className="mb-2 text-xl font-bold text-foreground">Remover do histórico</h3>
+              <h3 id="remove-history-title" className="mb-2 text-xl font-bold text-foreground">Remover do histórico</h3>
               <p className="mb-6 text-muted-foreground">
                 Deseja mesmo remover "<strong>{itemToRemove.title}</strong>"?
               </p>
               <div className="flex justify-end gap-3">
                 <button
-                  className="focusable rounded-full px-5 py-2.5 text-sm font-medium text-foreground bg-white/10 hover:bg-white/20 transition-colors focus:ring-2 focus:ring-white/30"
+                  ref={removeModalCancelRef}
+                  type="button"
+                  autoFocus
+                  data-autofocus="true"
+                  className="focusable rounded-full px-5 py-2.5 text-sm font-medium text-foreground bg-white/10 hover:bg-white/20 transition-all focus:outline-none focus:ring-2 focus:ring-primary focus:scale-105"
                   onClick={() => setItemToRemove(null)}
                 >
                   Cancelar
                 </button>
                 <button
-                  className="focusable rounded-full px-5 py-2.5 text-sm font-medium text-white bg-red-600 hover:bg-red-700 transition-colors shadow-glow focus:ring-2 focus:ring-red-400"
+                  type="button"
+                  className="focusable rounded-full px-5 py-2.5 text-sm font-medium text-white bg-red-600 hover:bg-red-700 transition-all shadow-glow focus:outline-none focus:ring-2 focus:ring-red-400 focus:scale-105"
                   onClick={() => {
                     removeFromHistory(itemToRemove.contentType, itemToRemove.contentId);
                     setItemToRemove(null);

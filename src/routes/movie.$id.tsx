@@ -68,6 +68,7 @@ function MoviePage() {
   const [startPosition, setStartPosition] = useState(0);
   const [showInfoModal, setShowInfoModal] = useState(false);
   const lastSave = useRef(0);
+  const playButtonRef = useRef<HTMLButtonElement>(null);
 
   const { favorites, addFavorite, removeFavorite } = useFavorites();
   const { history, saveProgress } = useWatchHistory();
@@ -149,6 +150,44 @@ function MoviePage() {
     }
   }, [play, !!data, resume]);
 
+  useEffect(() => {
+    if (playing || !data || !ready || !account || showInfoModal) return;
+    const focusPlay = () => {
+      const btn = playButtonRef.current;
+      if (!btn) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        active.getAttribute("data-back-btn") !== "true"
+      ) {
+        return;
+      }
+      btn.focus();
+      btn.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    };
+    const t1 = setTimeout(focusPlay, 60);
+    const t2 = setTimeout(focusPlay, 350);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [playing, !!data, ready, !!account, showInfoModal, !!resume]);
+
+  useEffect(() => {
+    if (!showInfoModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "BrowserBack" || e.key === "GoBack") {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowInfoModal(false);
+      }
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
+  }, [showInfoModal]);
+
   if (!ready || !account) {
     return (
       <div className="grid min-h-screen place-items-center bg-background">
@@ -196,6 +235,7 @@ function MoviePage() {
             {/* Back Button */}
             <div className="relative z-10 px-4 pt-4 lg:px-12">
               <button
+                data-back-btn="true"
                 onClick={handleBack}
                 className="focusable inline-flex items-center gap-2 rounded-full bg-black/60 px-4 py-2 text-sm font-medium backdrop-blur hover:bg-black/80 text-white cursor-pointer transition-colors"
               >
@@ -244,8 +284,10 @@ function MoviePage() {
                       {resume ? (
                         <>
                           <button
+                            ref={playButtonRef}
+                            data-autofocus="true"
                             onClick={handlePlayResume}
-                            className="focusable inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground shadow-glow transition-transform hover:scale-105 cursor-pointer"
+                            className="btn-play focusable inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground shadow-glow transition-transform hover:scale-105 cursor-pointer"
                           >
                             <Play className="h-5 w-5" fill="currentColor" />
                             Continuar assistindo
@@ -260,8 +302,10 @@ function MoviePage() {
                         </>
                       ) : (
                         <button
+                          ref={playButtonRef}
+                          data-autofocus="true"
                           onClick={handlePlayFromBeginning}
-                          className="focusable inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground shadow-glow transition-transform hover:scale-105 cursor-pointer"
+                          className="btn-play focusable inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground shadow-glow transition-transform hover:scale-105 cursor-pointer"
                         >
                           <Play className="h-5 w-5" fill="currentColor" />
                           Assistir
@@ -339,8 +383,9 @@ function MoviePage() {
         {/* Back Button */}
         <div className="absolute top-4 left-4 md:left-8 z-30">
           <button
+            data-back-btn="true"
             onClick={handleBack}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-black/50 hover:bg-black/80 backdrop-blur-md text-white font-medium text-sm transition-all border border-white/10 hover:border-white/30"
+            className="focusable flex items-center gap-2 px-3.5 py-2 rounded-full bg-black/50 hover:bg-black/80 backdrop-blur-md text-white font-medium text-sm transition-all border border-white/10 hover:border-white/30"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Voltar ao {activeBrand.name}</span>
@@ -388,15 +433,17 @@ function MoviePage() {
             {resume ? (
               <>
                 <button
+                  ref={playButtonRef}
+                  data-autofocus="true"
                   onClick={handlePlayResume}
-                  className={`flex items-center gap-2.5 px-6 py-2.5 rounded-md font-bold text-sm text-white transition-all transform active:scale-95 shadow-lg ${activeBrand.accentBg} hover:opacity-90 cursor-pointer`}
+                  className={`btn-play focusable flex items-center gap-2.5 px-6 py-2.5 rounded-md font-bold text-sm text-white transition-all transform active:scale-95 shadow-lg ${activeBrand.accentBg} hover:opacity-90 cursor-pointer`}
                 >
                   <Play className="h-4 w-4 fill-white" />
                   <span>Continuar assistindo</span>
                 </button>
                 <button
                   onClick={handlePlayFromBeginning}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-md bg-white/20 hover:bg-white/30 backdrop-blur-md text-white font-bold text-sm transition-all border border-white/20 cursor-pointer"
+                  className="focusable flex items-center gap-2 px-4 py-2.5 rounded-md bg-white/20 hover:bg-white/30 backdrop-blur-md text-white font-bold text-sm transition-all border border-white/20 cursor-pointer"
                 >
                   <Play className="h-4 w-4" />
                   <span>Do começo</span>
@@ -404,8 +451,10 @@ function MoviePage() {
               </>
             ) : (
               <button
+                ref={playButtonRef}
+                data-autofocus="true"
                 onClick={handlePlayFromBeginning}
-                className={`flex items-center gap-2.5 px-6 py-2.5 rounded-md font-bold text-sm text-white transition-all transform active:scale-95 shadow-lg ${activeBrand.accentBg} hover:opacity-90 cursor-pointer`}
+                className={`btn-play focusable flex items-center gap-2.5 px-6 py-2.5 rounded-md font-bold text-sm text-white transition-all transform active:scale-95 shadow-lg ${activeBrand.accentBg} hover:opacity-90 cursor-pointer`}
               >
                 <Play className="h-4 w-4 fill-white" />
                 <span>Assistir</span>
@@ -414,7 +463,7 @@ function MoviePage() {
 
             <button
               onClick={onFav}
-              className="flex items-center justify-center h-10 w-10 rounded-full border border-white/40 bg-black/40 hover:bg-white/20 text-white backdrop-blur-md transition-all active:scale-90 cursor-pointer"
+              className="focusable flex items-center justify-center h-10 w-10 rounded-full border border-white/40 bg-black/40 hover:bg-white/20 text-white backdrop-blur-md transition-all active:scale-90 cursor-pointer"
               title={isFav ? "Remover da Lista" : "Minha Lista"}
             >
               {isFav ? <Check className="h-5 w-5 text-emerald-400" /> : <Plus className="h-5 w-5" />}
@@ -422,7 +471,7 @@ function MoviePage() {
 
             <button
               onClick={() => setShowInfoModal(true)}
-              className="flex items-center justify-center h-10 w-10 rounded-full border border-white/40 bg-black/40 hover:bg-white/20 text-white backdrop-blur-md transition-all active:scale-90 cursor-pointer"
+              className="focusable flex items-center justify-center h-10 w-10 rounded-full border border-white/40 bg-black/40 hover:bg-white/20 text-white backdrop-blur-md transition-all active:scale-90 cursor-pointer"
               title="Mais informações"
             >
               <Info className="h-5 w-5" />
@@ -457,13 +506,19 @@ function MoviePage() {
 
       {/* Info Modal */}
       {showInfoModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+        >
           <div className="relative w-full max-w-lg rounded-2xl bg-[#181818] border border-white/10 p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-xl text-white">Sobre o Filme</h3>
               <button
+                autoFocus
                 onClick={() => setShowInfoModal(false)}
-                className="text-white/60 hover:text-white text-lg p-1 cursor-pointer"
+                className="focusable text-white/60 hover:text-white text-lg p-1 cursor-pointer"
               >
                 ✕
               </button>

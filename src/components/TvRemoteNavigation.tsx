@@ -139,31 +139,36 @@ export function TvRemoteNavigation() {
   const routerRef = useRef(router);
   routerRef.current = router;
 
-  // Autofocar no primeiro elemento dentro de <main> sempre que a rota mudar
+  // Autofocar no primeiro elemento prioritário ([data-autofocus], .btn-play) ou no primeiro foco dentro de <main> sempre que a rota mudar
   useEffect(() => {
     const timer = setTimeout(() => {
       if (document.querySelector('[data-fullscreen="true"]') || getActiveModalRoot()) {
         return;
       }
       const mainEl = document.querySelector("main");
-      if (mainEl) {
+      const searchRoot = mainEl || document.body;
+      let firstFocusable: HTMLElement | null = null;
+
+      const preferredNodes = Array.from(
+        searchRoot.querySelectorAll<HTMLElement>('[data-autofocus="true"], .btn-play')
+      );
+      firstFocusable = preferredNodes.filter(isVisible)[0] ?? null;
+
+      if (!firstFocusable && mainEl) {
         const selectionsEl = mainEl.querySelector(".selections-container");
-        let firstFocusable: HTMLElement | null = null;
-        
         if (selectionsEl) {
           const nodes = Array.from(selectionsEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-          firstFocusable = nodes.filter(isVisible)[0];
+          firstFocusable = nodes.filter(isVisible)[0] ?? null;
         }
-        
         if (!firstFocusable) {
           const nodes = Array.from(mainEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-          firstFocusable = nodes.filter(isVisible)[0];
+          firstFocusable = nodes.filter(isVisible)[0] ?? null;
         }
-        
-        if (firstFocusable) {
-          firstFocusable.focus();
-          firstFocusable.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
-        }
+      }
+
+      if (firstFocusable) {
+        firstFocusable.focus();
+        firstFocusable.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
       }
     }, 300);
     return () => clearTimeout(timer);

@@ -239,14 +239,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   onPlaylistIndexRef.current = onPlaylistIndex;
   const lastNativeTimeRef = useRef(0);
   const lastNativeDurRef = useRef(0);
-
-  // Native re-init key: the playlist list (channels/episodes), or the source URL
-  // when there is no playlist. Changing `selected`/`current` in the route does NOT
-  // change this key, so the native player keeps playing while switching internally.
-  const playlistKey = useMemo(
-    () => (playlist && playlist.length > 1 ? playlist.map((i) => i.url).join("\u0001") : source.url),
-    [playlist, source.url],
-  );
   useImperativeHandle(ref, () => ({
     requestFullscreen: () => {
       if (Capacitor.isNativePlatform()) {
@@ -493,6 +485,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           nativeListenerEnded = await (CapacitorVideoPlayer as any).addListener(
             "jeepCapVideoPlayerEnded",
             () => {
+              isNativeActiveRef.current = false;
+              activeNativeUrlRef.current = "";
               setPlaying(false);
               setLoading(false);
               onEndedRef.current?.();
@@ -576,7 +570,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
             headers: nativeHeaders,
             displayMode: "landscape",
             showControls: true,
-            exitOnEnd: false,
+            exitOnEnd: !loopPlaylist,
             loopOnEnd: false,
             pipEnabled: false,
             chromecast: false,
@@ -586,6 +580,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
             startTime: startProgressRef.current > 0 ? Math.floor(startProgressRef.current) : 0,
             startIndex: sIdx,
             isLive: !!source.isLive,
+            hasPrev: !!(onPrevRef.current || (playlist && playlist.length > 1)),
+            hasNext: !!(onNextRef.current || (playlist && playlist.length > 1)),
           });
 
           if (result && result.result) {
@@ -673,6 +669,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         cancelled = true;
         startNativePlayRef.current = null;
         if (pollTimer) clearInterval(pollTimer);
+        isNativeActiveRef.current = false;
+        activeNativeUrlRef.current = "";
         try {
           nativeListenerPlay?.remove?.();
           nativeListenerPause?.remove?.();
@@ -681,7 +679,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           nativeListenerIndex?.remove?.();
           nativeListenerPrev?.remove?.();
           nativeListenerNext?.remove?.();
-          nativePlayerPlugin?.stopAllPlayers?.().catch(() => {});
         } catch {}
       };
     }
@@ -1047,7 +1044,21 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       video.load();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isNativePlatform && !source.isLive ? `${playlistKey}\u0001${forceReinit ?? 0}` : `${source.url}\u0001${forceReinit ?? 0}`]);
+  }, [`${source.url}\u0001${forceReinit ?? 0}`]);
+
+  // Ensure native ExoPlayer is closed if VideoPlayer unmounts directly (e.g. route navigation)
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    return () => {
+      if (isNativeActiveRef.current && nativePlayerPluginRef.current) {
+        isNativeActiveRef.current = false;
+        activeNativeUrlRef.current = "";
+        try {
+          nativePlayerPluginRef.current.exitPlayer?.({ playerId: "fullscreen" }).catch(() => {});
+        } catch {}
+      }
+    };
+  }, []);
 
   // Auto-detect black screen (playing audio with 0 videoWidth/videoHeight on Web)
   useEffect(() => {
@@ -1414,6 +1425,12 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
     let backListener: any;
     CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+      if (isNativeActiveRef.current && nativePlayerPluginRef.current) {
+        try {
+          nativePlayerPluginRef.current.exitPlayer?.({ playerId: "fullscreen" }).catch(() => {});
+        } catch {}
+        return;
+      }
       if (controlsVisible) {
         setControlsVisible(false);
         if (hideTimer.current) clearTimeout(hideTimer.current);
@@ -1519,6 +1536,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   // Intercept physical Back button on TV remote to close player
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (Capacitor.isNativePlatform() && isNativeActiveRef.current) {
+        return;
+      }
       const key = e.key;
       if (
         key === "BrowserBack" ||

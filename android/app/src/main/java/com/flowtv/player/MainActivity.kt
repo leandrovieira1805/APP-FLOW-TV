@@ -131,6 +131,21 @@ class MainActivity : BridgeActivity() {
      * Trata botão de voltar (Back), reproduzir/pausar, avançar, retroceder e menu.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val activeFsFragment = try {
+            supportFragmentManager.fragments.firstOrNull {
+                it is com.jeep.plugin.capacitor.capacitorvideoplayer.FullscreenExoPlayerFragment && it.isVisible
+            } as? com.jeep.plugin.capacitor.capacitorvideoplayer.FullscreenExoPlayerFragment
+        } catch (_: Exception) {
+            null
+        }
+
+        if (activeFsFragment != null) {
+            if (activeFsFragment.handleRemoteKeyEvent(event)) {
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
         val keyCode = event.keyCode
         val action = event.action
 

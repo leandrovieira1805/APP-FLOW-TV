@@ -84,6 +84,7 @@ function SeriesDetailPage() {
   const [showInfoModal, setShowInfoModal] = useState(false);
   const lastSave = useRef(0);
   const hasUserSelectedSeasonRef = useRef(false);
+  const playButtonRef = useRef<HTMLButtonElement>(null);
 
   const { favorites, addFavorite, removeFavorite } = useFavorites();
   const { history, saveProgress } = useWatchHistory();
@@ -244,6 +245,44 @@ function SeriesDetailPage() {
     }
   }, [play, resumeEpisode, current, resume]);
 
+  useEffect(() => {
+    if (current || !data || !resumeEpisode || !ready || !account || showInfoModal) return;
+    const focusPlay = () => {
+      const btn = playButtonRef.current;
+      if (!btn) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        active.getAttribute("data-back-btn") !== "true"
+      ) {
+        return;
+      }
+      btn.focus();
+      btn.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    };
+    const t1 = setTimeout(focusPlay, 60);
+    const t2 = setTimeout(focusPlay, 350);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [current, !!data, !!resumeEpisode, ready, !!account, showInfoModal, !!resume]);
+
+  useEffect(() => {
+    if (!showInfoModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "BrowserBack" || e.key === "GoBack") {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowInfoModal(false);
+      }
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
+  }, [showInfoModal]);
+
   // If user came from standard site (no activeBrand), render standard FLOW TV AppShell layout
   if (!activeBrand) {
     return (
@@ -308,6 +347,7 @@ function SeriesDetailPage() {
           {/* Back Button */}
           <div className="relative z-10 px-4 pt-4 lg:px-12">
             <button
+              data-back-btn="true"
               onClick={handleBack}
               className="focusable inline-flex items-center gap-2 rounded-full bg-black/60 px-4 py-2 text-sm font-medium backdrop-blur hover:bg-black/80 text-white cursor-pointer transition-colors"
             >
@@ -351,6 +391,8 @@ function SeriesDetailPage() {
                     <div className="mt-5 flex flex-wrap gap-3">
                       {resumeEpisode && (
                         <button
+                          ref={playButtonRef}
+                          data-autofocus="true"
                           onClick={() => playEpisode(resumeEpisode, resume?.position || 0)}
                           className="btn-play focusable inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground shadow-glow transition-transform hover:scale-105 cursor-pointer"
                         >
@@ -517,8 +559,9 @@ function SeriesDetailPage() {
         {/* Back Button */}
         <div className="absolute top-4 left-4 md:left-8 z-30">
           <button
+            data-back-btn="true"
             onClick={handleBack}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-black/50 hover:bg-black/80 backdrop-blur-md text-white font-medium text-sm transition-all border border-white/10 hover:border-white/30"
+            className="focusable flex items-center gap-2 px-3.5 py-2 rounded-full bg-black/50 hover:bg-black/80 backdrop-blur-md text-white font-medium text-sm transition-all border border-white/10 hover:border-white/30"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Voltar ao {activeBrand.name}</span>
@@ -565,8 +608,10 @@ function SeriesDetailPage() {
           <div className="flex items-center gap-3 pt-2">
             {resumeEpisode && (
               <button
+                ref={playButtonRef}
+                data-autofocus="true"
                 onClick={() => playEpisode(resumeEpisode, resume?.position || 0)}
-                className={`flex items-center gap-2.5 px-6 py-2.5 rounded-md font-bold text-sm text-white transition-all transform active:scale-95 shadow-lg ${activeBrand.accentBg} hover:opacity-90`}
+                className={`btn-play focusable flex items-center gap-2.5 px-6 py-2.5 rounded-md font-bold text-sm text-white transition-all transform active:scale-95 shadow-lg ${activeBrand.accentBg} hover:opacity-90`}
               >
                 <Play className="h-4 w-4 fill-white" />
                 <span>{resume ? "Continuar T" + resumeEpisode.seasonNum + ":E" + resumeEpisode.episode_num : "Assistir"}</span>
@@ -575,7 +620,7 @@ function SeriesDetailPage() {
 
             <button
               onClick={onFav}
-              className="flex items-center justify-center h-10 w-10 rounded-full border border-white/40 bg-black/40 hover:bg-white/20 text-white backdrop-blur-md transition-all active:scale-90"
+              className="focusable flex items-center justify-center h-10 w-10 rounded-full border border-white/40 bg-black/40 hover:bg-white/20 text-white backdrop-blur-md transition-all active:scale-90"
               title={isFav ? "Remover da Lista" : "Minha Lista"}
             >
               {isFav ? <Check className="h-5 w-5 text-emerald-400" /> : <Plus className="h-5 w-5" />}
