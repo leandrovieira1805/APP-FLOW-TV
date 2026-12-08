@@ -184,10 +184,11 @@
 
         this.handleRequest = function (dataId, data, callback) {
           if (dataId === "launch") {
+            var loginUrl = "link:" + ORIGIN + "/login";
             callback({
               headline: "FLOW TV",
               ready: {
-                action: "link:" + ORIGIN + "/"
+                action: loginUrl
               },
               template: {
                 type: "separate",
@@ -198,13 +199,20 @@
                 {
                   type: "button",
                   layout: "2,2,8,2",
-                  label: "Abrir FLOW TV (Tela Original)",
-                  icon: "launch",
+                  label: "Abrir Login do FLOW TV",
+                  icon: "login",
                   color: "#00E5FF",
-                  action: "link:" + ORIGIN + "/"
+                  action: loginUrl
                 }
               ]
             });
+            setTimeout(function () {
+              try {
+                if (typeof TVXInteractionPlugin !== "undefined" && TVXInteractionPlugin.executeAction) {
+                  TVXInteractionPlugin.executeAction(loginUrl);
+                }
+              } catch (e) {}
+            }, 150);
             return;
           }
 
