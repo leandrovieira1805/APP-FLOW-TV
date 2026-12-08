@@ -45,7 +45,7 @@ import {
   recordUserLogin,
   validateProviderCode,
   HARDCODED_PROVIDER_CODE,
-  getConfig,
+  getProviderDnsList,
 } from "../lib/config.functions";
 import {
   getDeviceIdentifier,
@@ -195,12 +195,8 @@ function LoginPage() {
     setLoadingLabel("Carregando provedor...");
 
     try {
-      // 1. Busca configurações e DNS estritamente do provedor (SEM fallback para global)
-      let activeDns: string[] = [];
-      const cfg = await getConfig(activeProv);
-      if (cfg?.dnsList && cfg.dnsList.length > 0) {
-        activeDns = cfg.dnsList.map((d) => d.trim()).filter(Boolean);
-      }
+      // 1. Busca apenas a lista de DNS do provedor (rápido, sem baixar imagens base64)
+      const activeDns = await getProviderDnsList(activeProv);
 
       if (activeDns.length === 0) {
         toast.error("Servidor indisponível", {

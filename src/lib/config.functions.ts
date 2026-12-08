@@ -195,6 +195,88 @@ export async function validateProviderCode(code: string): Promise<{
   return { valid: false, error: `Provedor "${clean}" não encontrado.` };
 }
 
+export async function getProviderDnsList(customCode?: string): Promise<string[]> {
+  const rawInput = (customCode || getStoredProviderCode() || "global").trim().toUpperCase();
+  const code = cleanProviderCode(rawInput);
+
+  if (useSupabase && supabase) {
+    try {
+      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000));
+
+      const fetchTask = (async (): Promise<string[]> => {
+        if (code !== "GLOBAL") {
+          const provCandidates = Array.from(new Set([rawInput, code].filter(Boolean)));
+          const { data: provs } = await supabase
+            .from("providers")
+            .select("code, name, status, expires_at")
+            .in("code", provCandidates)
+            .limit(1);
+          const prov = provs?.[0] ?? null;
+          if (!prov) return [];
+          if ((await autoSuspendIfExpired(prov)) || prov.status === "suspended") return [];
+
+          const { data: exactCfg } = await supabase
+            .from("app_config")
+            .select("dns_list")
+            .eq("id", prov.code)
+            .maybeSingle();
+
+          let rawDns = exactCfg?.dns_list;
+          if (!rawDns) {
+            const configIds = Array.from(
+              new Set([prov.code, rawInput, code, prov.name].filter((v): v is string => Boolean(v && v.trim())))
+            );
+            const { data: fallbackCfgs } = await supabase
+              .from("app_config")
+              .select("dns_list")
+              .in("id", configIds)
+              .limit(1);
+            rawDns = fallbackCfgs?.[0]?.dns_list;
+          }
+          if (typeof rawDns === "string") {
+            try { rawDns = JSON.parse(rawDns); } catch {}
+          }
+          return (Array.isArray(rawDns) ? rawDns : []).map(normalizeDns).filter(Boolean);
+        }
+
+        const { data: globalCfg } = await supabase
+          .from("app_config")
+          .select("dns_list")
+          .eq("id", "GLOBAL")
+          .maybeSingle();
+
+        let rawDns = globalCfg?.dns_list;
+        if (!rawDns) {
+          const { data: lowerCfg } = await supabase
+            .from("app_config")
+            .select("dns_list")
+            .eq("id", "global")
+            .maybeSingle();
+          rawDns = lowerCfg?.dns_list;
+        }
+        if (typeof rawDns === "string") {
+          try { rawDns = JSON.parse(rawDns); } catch {}
+        }
+        return (Array.isArray(rawDns) ? rawDns : []).map(normalizeDns).filter(Boolean);
+      })();
+
+      const res = await Promise.race([fetchTask, timeoutPromise]);
+      if (Array.isArray(res) && res.length > 0) {
+        return res;
+      }
+    } catch (e) {
+      console.warn("getProviderDnsList error:", e);
+    }
+  }
+
+  if (code === "GLOBAL") {
+    const local = loadSettings();
+    const localDns = (local.dnsList || []).map(normalizeDns).filter(Boolean);
+    if (localDns.length > 0) return localDns;
+  }
+  return [];
+}
+
 /**
  * Recupera as configurações públicas (DNS, Logo, etc.) direto do Supabase.
  * Se o Supabase estiver indisponível ou sem a tabela, usa o cache local (localStorage).
