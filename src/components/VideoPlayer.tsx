@@ -738,19 +738,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       if (isIOS) {
         video!.removeAttribute("playsinline");
         video!.removeAttribute("webkit-playsinline");
-        video!.src = finalUrl;
-        seekToStart();
-
-        const onNativeEnter = () => {
-          setLoading(false);
-          setPlaying(true);
-        };
-        const onNativeExit = () => {
-          if (onExitFullscreen) onExitFullscreen();
-        };
-
-        video!.addEventListener("webkitbeginfullscreen", onNativeEnter);
-        video!.addEventListener("webkitendfullscreen", onNativeExit);
+        let triedIosHlsFallback = false;
+        let iosTimeout: any = null;
 
         const enterIOSNative = () => {
           if (typeof (video as any).webkitEnterFullscreen === "function") {
@@ -762,42 +751,90 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           }
         };
 
-        // Dispara reprodução e entrada no player nativo imediatamente
-        enterIOSNative();
+        const onNativeEnter = () => {
+          if (iosTimeout) clearTimeout(iosTimeout);
+          setLoading(false);
+          setPlaying(true);
+        };
+        const onNativeExit = () => {
+          if (onExitFullscreen) onExitFullscreen();
+        };
+
+        const onNativeMeta = () => {
+          if (iosTimeout) clearTimeout(iosTimeout);
+          setLoading(false);
+          seekToStart();
+          if (autoPlay) {
+            try {
+              const playPromise = video!.play();
+              if (playPromise && playPromise.then) {
+                playPromise.then(() => {
+                  setPlaying(true);
+                  enterIOSNative();
+                }).catch((err) => {
+                  console.warn("iOS Autoplay blocked:", err);
+                  setPlaying(false);
+                });
+              } else {
+                setPlaying(true);
+                enterIOSNative();
+              }
+            } catch {
+              setPlaying(false);
+            }
+          }
+        };
+
+        const onIosError = () => {
+          if (cancelled) return;
+          if (!triedIosHlsFallback && !isHls) {
+            triedIosHlsFallback = true;
+            const hlsFallback = buildFallbackHlsUrl(finalUrl);
+            video!.src = hlsFallback;
+            try { video!.load(); } catch {}
+            return;
+          }
+          if (iosTimeout) clearTimeout(iosTimeout);
+          setLoading(false);
+          setPlaying(false);
+          setError("Não foi possível carregar este vídeo no iOS. Tente novamente.");
+        };
+
+        video!.addEventListener("webkitbeginfullscreen", onNativeEnter);
+        video!.addEventListener("webkitendfullscreen", onNativeExit);
+        video!.addEventListener("loadedmetadata", onNativeMeta, { once: true });
+        video!.addEventListener("canplay", onNativeMeta, { once: true });
+        video!.addEventListener("error", onIosError);
+
+        video!.src = finalUrl;
+        try { video!.load(); } catch {}
+
         if (autoPlay) {
           try {
-            const playPromise = video!.play();
-            if (playPromise && playPromise.then) {
-              playPromise.then(() => {
-                enterIOSNative();
+            const p = video!.play();
+            if (p && p.then) {
+              p.then(() => {
+                if (iosTimeout) clearTimeout(iosTimeout);
                 setLoading(false);
                 setPlaying(true);
-              }).catch((err) => {
-                console.warn("iOS Autoplay blocked:", err);
+                enterIOSNative();
+              }).catch(() => {
+                // iOS Safari pode bloquear autoplay sem toque direto: libera botão Play na tela
                 setLoading(false);
                 setPlaying(false);
               });
-            } else {
-              enterIOSNative();
             }
           } catch {}
         }
 
-        const onNativeMeta = () => {
-          setLoading(false);
-          seekToStart();
-          enterIOSNative();
-          if (autoPlay && video!.paused) {
-            video!.play().then(() => enterIOSNative()).catch(() => {});
+        iosTimeout = setTimeout(() => {
+          if (!cancelled && video!.readyState < 1) {
+            setLoading(false);
           }
-        };
+        }, 10000);
 
         if (video!.readyState >= 1) {
           onNativeMeta();
-        } else {
-          video!.addEventListener("loadedmetadata", onNativeMeta, { once: true });
-          video!.addEventListener("loadeddata", onNativeMeta, { once: true });
-          video!.addEventListener("canplay", onNativeMeta, { once: true });
         }
         return;
       }
