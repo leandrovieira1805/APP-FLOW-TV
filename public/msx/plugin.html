@@ -183,6 +183,31 @@
         this.ready = function () {};
 
         this.handleRequest = function (dataId, data, callback) {
+          if (dataId === "launch") {
+            callback({
+              headline: "FLOW TV",
+              ready: {
+                action: "link:" + ORIGIN + "/"
+              },
+              template: {
+                type: "separate",
+                layout: "0,0,12,6",
+                color: "msx-glass"
+              },
+              items: [
+                {
+                  type: "button",
+                  layout: "2,2,8,2",
+                  label: "Abrir FLOW TV (Tela Original)",
+                  icon: "launch",
+                  color: "#00E5FF",
+                  action: "link:" + ORIGIN + "/"
+                }
+              ]
+            });
+            return;
+          }
+
           if (dataId === "init") {
             var sess = getSession();
             if (!sess || !sess.dns || !sess.u || !sess.p) {
