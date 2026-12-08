@@ -298,17 +298,30 @@ export function useWatchHistory() {
       contentType: "movie" | "series";
       contentId: number;
     }) => {
-      const activeTokens = getAuthTokens();
-      if (useBackend || activeTokens?.accessToken) {
-        return removeWatchProgress(contentType, Number(contentId));
-      }
+      const targetId = Number(contentId);
       const list = loadLocalHistory().filter(
-        (h) => !(h.contentType === contentType && Number(h.contentId) === Number(contentId))
+        (h) => !(h.contentType === contentType && Number(h.contentId) === targetId)
       );
       saveLocalHistory(list);
+
+      const activeTokens = getAuthTokens();
+      if (useBackend || activeTokens?.accessToken) {
+        return removeWatchProgress(contentType, targetId);
+      }
       return true;
     },
-    onSuccess: () => {
+    onMutate: async ({ contentType, contentId }) => {
+      const targetId = Number(contentId);
+      await queryClient.cancelQueries({ queryKey: ["watchHistory"] });
+      queryClient.setQueriesData<WatchHistoryItem[]>(
+        { queryKey: ["watchHistory"] },
+        (old) =>
+          Array.isArray(old)
+            ? old.filter((h) => !(h.contentType === contentType && Number(h.contentId) === targetId))
+            : old
+      );
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["watchHistory"] });
     },
   });

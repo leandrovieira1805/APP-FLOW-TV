@@ -454,6 +454,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
           let lastKnownTime = 0;
           let lastKnownDuration = 0;
+          let nativeDropRetries = 0;
 
           nativeListenerPlay = await (CapacitorVideoPlayer as any).addListener(
             "jeepCapVideoPlayerPlay",
@@ -464,6 +465,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
               const dur = data?.duration ?? 0;
               if (pos > 0) lastKnownTime = pos;
               if (dur > 0) lastKnownDuration = dur;
+              if (pos > 5) nativeDropRetries = 0;
               if (pos > 0 && onProgressRef.current) {
                 onProgressRef.current(pos, dur);
               }
@@ -487,6 +489,28 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
             () => {
               isNativeActiveRef.current = false;
               activeNativeUrlRef.current = "";
+
+              const isPrematureVodDrop =
+                !source.isLive &&
+                lastKnownDuration > 120 &&
+                lastKnownTime > 0 &&
+                lastKnownTime < lastKnownDuration - 45;
+
+              const maxRetries = source.isLive ? 5 : 3;
+              if (!cancelled && (source.isLive || isPrematureVodDrop) && nativeDropRetries < maxRetries) {
+                nativeDropRetries += 1;
+                if (isPrematureVodDrop) {
+                  startProgressRef.current = lastKnownTime;
+                }
+                setLoading(true);
+                setTimeout(() => {
+                  if (!cancelled) {
+                    playNative();
+                  }
+                }, 1500);
+                return;
+              }
+
               setPlaying(false);
               setLoading(false);
               onEndedRef.current?.();

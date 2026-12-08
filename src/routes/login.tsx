@@ -273,24 +273,20 @@ function LoginPage() {
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const activeProv = (isHardcodedProvider ? HARDCODED_PROVIDER_CODE : providerInput).trim().toUpperCase();
-    if (!activeProv) {
-      toast.error("Código do Provedor Obrigatório", {
-        description: "Digite o código exato do provedor fornecido pelo seu revendedor.",
-      });
-      return;
-    }
+    const activeProv = (isHardcodedProvider ? HARDCODED_PROVIDER_CODE : providerInput).trim().toUpperCase() || "GLOBAL";
 
     // Validação estrita se o provedor existe e está ativo (não suspenso)
     setLoading(true);
     setLoadingLabel("Verificando provedor...");
-    const provCheck = await validateProviderCode(activeProv);
-    if (!provCheck.valid) {
-      toast.error("Provedor inválido", {
-        description: provCheck.error || `O provedor "${activeProv}" não existe no sistema ou foi suspenso.`,
-      });
-      setLoading(false);
-      return;
+    if (activeProv !== "GLOBAL") {
+      const provCheck = await validateProviderCode(activeProv);
+      if (!provCheck.valid) {
+        toast.error("Provedor inválido", {
+          description: provCheck.error || `O provedor "${activeProv}" não existe no sistema ou foi suspenso.`,
+        });
+        setLoading(false);
+        return;
+      }
     }
 
     if (!username.trim() || !password.trim()) {
