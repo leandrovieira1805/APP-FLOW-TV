@@ -111,13 +111,10 @@ class D1QueryBuilder implements PromiseLike<any> {
   }
 
   private async execute(): Promise<any> {
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), 10000) : null;
     try {
-      const res = await fetch(getDbEndpoint(), {
+      const fetchPromise = fetch(getDbEndpoint(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        signal: controller?.signal,
         body: JSON.stringify({
           table: this.table,
           op: this.op,
@@ -131,6 +128,11 @@ class D1QueryBuilder implements PromiseLike<any> {
           singleMode: this.singleMode,
         }),
       });
+      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 10000));
+      const res = await Promise.race([fetchPromise, timeoutPromise]);
+      if (!res) {
+        return { data: null, count: 0, error: { message: "Timeout ao conectar no banco D1" } };
+      }
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
         return { data: null, count: 0, error: errBody?.error || { message: `HTTP ${res.status}` } };
@@ -138,8 +140,6 @@ class D1QueryBuilder implements PromiseLike<any> {
       return await res.json();
     } catch (e: any) {
       return { data: null, count: 0, error: { message: e?.message || "Erro de rede D1" } };
-    } finally {
-      if (timer) clearTimeout(timer);
     }
   }
 

@@ -201,7 +201,7 @@ export async function getProviderDnsList(customCode?: string): Promise<string[]>
 
   if (useSupabase && supabase) {
     try {
-      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000));
+      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000));
 
       const fetchTask = (async (): Promise<string[]> => {
         if (code !== "GLOBAL") {
