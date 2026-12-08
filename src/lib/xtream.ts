@@ -128,6 +128,8 @@ async function apiCall<T>(account: Account, params: Record<string, string>): Pro
   // 1. Chamada direta: se for nativo (Android) OU se o servidor for HTTPS (ex: zero1.shop)
   // Como o zero1.shop tem CORS liberado, baixar diretamente evita overhead no proxy
   if (isNative || targetBase.startsWith("https://")) {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const t = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
     try {
       const url = new URL("/player_api.php", targetBase);
       url.searchParams.set("username", account.username);
@@ -137,6 +139,7 @@ async function apiCall<T>(account: Account, params: Record<string, string>): Pro
       }
       const directRes = await fetch(url.toString(), {
         method: "GET",
+        signal: ctrl?.signal,
         headers: isNative ? {
           "User-Agent": "IPTVSmartersPlayer/1.0.0 (Linux; Android 10)",
           "Accept": "*/*",
@@ -147,14 +150,19 @@ async function apiCall<T>(account: Account, params: Record<string, string>): Pro
       }
     } catch (e) {
       /* direct fetch failed (ex: CORS ou SSL inválido), tenta o proxy */
+    } finally {
+      if (t) clearTimeout(t);
     }
   }
 
   // 2. Se a chamada direta não funcionou ou se for HTTP em página HTTPS, usa o proxy Worker
   if (!res) {
+    const ctrl2 = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const t2 = ctrl2 ? setTimeout(() => ctrl2.abort(), 15000) : null;
     try {
       res = await fetch(`${proxyOrigin}/api/public/xtream`, {
         method: "POST",
+        signal: ctrl2?.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           base: targetBase,
@@ -168,6 +176,8 @@ async function apiCall<T>(account: Account, params: Record<string, string>): Pro
       });
     } catch {
       /* ignore */
+    } finally {
+      if (t2) clearTimeout(t2);
     }
   }
 

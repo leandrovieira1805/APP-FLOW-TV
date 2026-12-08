@@ -85,26 +85,28 @@ function Home() {
   useEffect(() => {
     if (movies.data && series.data && !loadedPart2) {
       setLoadedPart2(true);
-      
-      // Fetch Part 2 of movies in background
-      getVodStreams(account!, undefined, "2").then((part2Movies) => {
-        queryClient.setQueryData([`${key}:vod:all`], (old: any) => {
-          const list = Array.isArray(old) ? old : [];
-          const existingIds = new Set(list.map((item: any) => item.stream_id));
-          const filteredPart2 = part2Movies.filter((item: any) => !existingIds.has(item.stream_id));
-          return [...list, ...filteredPart2];
-        });
-      });
+      const timer = setTimeout(() => {
+        // Fetch Part 2 of movies in background after UI settles
+        getVodStreams(account!, undefined, "2").then((part2Movies) => {
+          queryClient.setQueryData([`${key}:vod:all`], (old: any) => {
+            const list = Array.isArray(old) ? old : [];
+            const existingIds = new Set(list.map((item: any) => item.stream_id));
+            const filteredPart2 = part2Movies.filter((item: any) => !existingIds.has(item.stream_id));
+            return [...list, ...filteredPart2];
+          });
+        }).catch(() => {});
 
-      // Fetch Part 2 of series in background
-      getSeries(account!, undefined, "2").then((part2Series) => {
-        queryClient.setQueryData([`${key}:series:all`], (old: any) => {
-          const list = Array.isArray(old) ? old : [];
-          const existingIds = new Set(list.map((item: any) => item.series_id));
-          const filteredPart2 = part2Series.filter((item: any) => !existingIds.has(item.series_id));
-          return [...list, ...filteredPart2];
-        });
-      });
+        // Fetch Part 2 of series in background after UI settles
+        getSeries(account!, undefined, "2").then((part2Series) => {
+          queryClient.setQueryData([`${key}:series:all`], (old: any) => {
+            const list = Array.isArray(old) ? old : [];
+            const existingIds = new Set(list.map((item: any) => item.series_id));
+            const filteredPart2 = part2Series.filter((item: any) => !existingIds.has(item.series_id));
+            return [...list, ...filteredPart2];
+          });
+        }).catch(() => {});
+      }, 4000);
+      return () => clearTimeout(timer);
     }
   }, [movies.data, series.data, loadedPart2]);
 
