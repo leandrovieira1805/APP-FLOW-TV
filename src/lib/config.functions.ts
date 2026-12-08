@@ -248,17 +248,27 @@ export async function getConfig(customCode?: string): Promise<PublicConfig> {
           };
         }
 
-        // Busca configurações do provedor (suportando código exato, normalizado e nome legado)
-        const configIds = Array.from(
-          new Set([prov.code, rawInput, code, prov.name].filter((v): v is string => Boolean(v && v.trim())))
-        );
-        const { data: provConfigs } = await supabase
+        // Busca configurações do provedor (tenta primeiro por chave exata para evitar timeout 500 em imagens grandes)
+        let provConfig: any = null;
+        const { data: exactConfig, error: exactErr } = await supabase
           .from("app_config")
-          .select("*")
-          .in("id", configIds)
-          .order("updated_at", { ascending: false })
-          .limit(1);
-        const provConfig = provConfigs?.[0] ?? null;
+          .select("id, dns_list, logo, background, banner, banner_link, banners, payment_info, payment_status, updated_at")
+          .eq("id", prov.code)
+          .maybeSingle();
+
+        if (!exactErr && exactConfig) {
+          provConfig = exactConfig;
+        } else {
+          const configIds = Array.from(
+            new Set([prov.code, rawInput, code, prov.name].filter((v): v is string => Boolean(v && v.trim())))
+          );
+          const { data: provConfigs } = await supabase
+            .from("app_config")
+            .select("id, dns_list, logo, background, banner, banner_link, banners, payment_info, payment_status, updated_at")
+            .in("id", configIds)
+            .limit(1);
+          provConfig = provConfigs?.[0] ?? null;
+        }
 
         if (provConfig) {
           let rawDns = provConfig.dns_list;
