@@ -2,7 +2,6 @@
 // Handles /api/public/xtream, /api/public/stream, /msx/api, client-error, backend proxying, and static assets from dist/client
 
 import { onRequest as handleMsxApi } from "./functions/msx/api.js";
-import { handleD1Request, handleSupabaseMigration } from "./d1_bridge.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -19,15 +18,9 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders });
     }
 
-    // 0. Rotas Media Station X (/msx/api) e Banco D1 (/api/db)
+    // 0. Rotas Media Station X (/msx/api)
     if (url.pathname === "/msx/api") {
       return handleMsxApi({ request, env });
-    }
-    if (url.pathname === "/api/db") {
-      return handleD1Request(request, env, corsHeaders);
-    }
-    if (url.pathname === "/api/migrate-from-supabase") {
-      return handleSupabaseMigration(request, env, corsHeaders);
     }
 
     // 1. Rota de log de erro de cliente (/api/public/client-error)

@@ -9,21 +9,5 @@
   "assets": {
     "directory": "dist/client",
     "binding": "ASSETS"
-  },
-  "vars": {
-    "R2_PUBLIC_URL": "https://pub-e97c346147f7441f8fd9802bc76931d8.r2.dev"
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "flowtv-db",
-      "database_id": "397ff680-59cc-422f-a1fa-5a1292495494"
-    }
-  ],
-  "r2_buckets": [
-    {
-      "binding": "MEDIA",
-      "bucket_name": "flowtv-media"
-    }
-  ]
+  }
 }
