@@ -78,9 +78,55 @@ async function sbFetch(path, options = {}) {
   }
 }
 
-async function getProviderAndConfig(rawCode) {
+async function getProviderAndConfig(rawCode, env) {
   const rawUpper = (rawCode || "").trim().toUpperCase();
   const clean = cleanProviderCode(rawCode);
+
+  if (env?.DB) {
+    if (clean !== "GLOBAL") {
+      const prov = await env.DB.prepare("SELECT * FROM providers WHERE code = ? OR code = ? LIMIT 1")
+        .bind(rawUpper, clean)
+        .first();
+      if (!prov) return { error: `Provedor "${rawUpper || clean}" não encontrado.` };
+      if (isProviderExpired(prov)) {
+        if (prov.status !== "suspended") {
+          await env.DB.prepare("UPDATE providers SET status = 'suspended' WHERE code = ?").bind(prov.code).run();
+        }
+        return { error: `O provedor "${prov.code}" venceu em ${formatDateBR(prov.expires_at)} e foi bloqueado.` };
+      }
+      if (prov.status === "suspended") {
+        return { error: `O provedor "${prov.code}" está suspenso pelo administrador.` };
+      }
+
+      const ids = Array.from(new Set([prov.code, rawUpper, clean, prov.name].filter(Boolean)));
+      const marks = ids.map(() => "?").join(", ");
+      const cfg = await env.DB.prepare(`SELECT * FROM app_config WHERE id IN (${marks}) ORDER BY updated_at DESC LIMIT 1`)
+        .bind(...ids)
+        .first();
+      let rawDns = cfg?.dns_list || [];
+      if (typeof rawDns === "string") {
+        try { rawDns = JSON.parse(rawDns); } catch { rawDns = []; }
+      }
+      return {
+        provider: prov,
+        dnsList: (Array.isArray(rawDns) ? rawDns : []).map(normalizeDns).filter(Boolean),
+        logo: cfg?.logo || null,
+        background: cfg?.background || null,
+      };
+    }
+
+    const cfg = await env.DB.prepare("SELECT * FROM app_config WHERE id IN ('GLOBAL', 'global') ORDER BY updated_at DESC LIMIT 1").first();
+    let rawDns = cfg?.dns_list || [];
+    if (typeof rawDns === "string") {
+      try { rawDns = JSON.parse(rawDns); } catch { rawDns = []; }
+    }
+    return {
+      provider: null,
+      dnsList: (Array.isArray(rawDns) ? rawDns : []).map(normalizeDns).filter(Boolean),
+      logo: cfg?.logo || null,
+      background: cfg?.background || null,
+    };
+  }
 
   if (clean !== "GLOBAL") {
     const provs = await sbFetch(`providers?code=in.(${encodeURIComponent(rawUpper)},${encodeURIComponent(clean)})&limit=1`);
@@ -267,7 +313,7 @@ export async function onRequest(context) {
       );
     }
 
-    const provRes = await getProviderAndConfig(code);
+    const provRes = await getProviderAndConfig(code, context.env);
     if (provRes.error) {
       return jsonResponse(
         msxPromptPage("FLOW TV — Bloqueado", "Acesso indisponível", provRes.error, "Voltar", `menu:request:interaction:init@${origin}/msx/plugin`, "arrow-back", "#EF4444")
@@ -275,11 +321,22 @@ export async function onRequest(context) {
     }
 
     const userId = `${user.toLowerCase()}__${code}`;
-    const blockedCheck = await sbFetch(`app_users?or=(id.eq.${encodeURIComponent(userId)},username.eq.${encodeURIComponent(user)})&select=id,is_blocked&limit=1`);
-    if (Array.isArray(blockedCheck) && blockedCheck[0]?.is_blocked) {
-      return jsonResponse(
-        msxPromptPage("FLOW TV — Bloqueado", "Usuário bloqueado", "Sua conta foi bloqueada pelo administrador.", "Voltar", `menu:request:interaction:init@${origin}/msx/plugin`, "block", "#EF4444")
-      );
+    if (context.env?.DB) {
+      const blk = await context.env.DB.prepare("SELECT id, is_blocked FROM app_users WHERE id = ? OR username = ? LIMIT 1")
+        .bind(userId, user)
+        .first();
+      if (blk?.is_blocked) {
+        return jsonResponse(
+          msxPromptPage("FLOW TV — Bloqueado", "Usuário bloqueado", "Sua conta foi bloqueada pelo administrador.", "Voltar", `menu:request:interaction:init@${origin}/msx/plugin`, "block", "#EF4444")
+        );
+      }
+    } else {
+      const blockedCheck = await sbFetch(`app_users?or=(id.eq.${encodeURIComponent(userId)},username.eq.${encodeURIComponent(user)})&select=id,is_blocked&limit=1`);
+      if (Array.isArray(blockedCheck) && blockedCheck[0]?.is_blocked) {
+        return jsonResponse(
+          msxPromptPage("FLOW TV — Bloqueado", "Usuário bloqueado", "Sua conta foi bloqueada pelo administrador.", "Voltar", `menu:request:interaction:init@${origin}/msx/plugin`, "block", "#EF4444")
+        );
+      }
     }
 
     if (!provRes.dnsList.length) {
@@ -359,13 +416,22 @@ export async function onRequest(context) {
   if (action === "check_status") {
     const code = cleanProviderCode(url.searchParams.get("code") || "GLOBAL");
     const user = (url.searchParams.get("u") || "").trim();
-    const provRes = await getProviderAndConfig(code);
+    const provRes = await getProviderAndConfig(code, context.env);
     if (provRes.error) return jsonResponse({ ok: false, error: provRes.error });
     if (user) {
       const userId = `${user.toLowerCase()}__${code}`;
-      const blockedCheck = await sbFetch(`app_users?or=(id.eq.${encodeURIComponent(userId)},username.eq.${encodeURIComponent(user)})&select=is_blocked&limit=1`);
-      if (Array.isArray(blockedCheck) && blockedCheck[0]?.is_blocked) {
-        return jsonResponse({ ok: false, error: "Sua conta foi bloqueada pelo administrador." });
+      if (context.env?.DB) {
+        const blk = await context.env.DB.prepare("SELECT is_blocked FROM app_users WHERE id = ? OR username = ? LIMIT 1")
+          .bind(userId, user)
+          .first();
+        if (blk?.is_blocked) {
+          return jsonResponse({ ok: false, error: "Sua conta foi bloqueada pelo administrador." });
+        }
+      } else {
+        const blockedCheck = await sbFetch(`app_users?or=(id.eq.${encodeURIComponent(userId)},username.eq.${encodeURIComponent(user)})&select=is_blocked&limit=1`);
+        if (Array.isArray(blockedCheck) && blockedCheck[0]?.is_blocked) {
+          return jsonResponse({ ok: false, error: "Sua conta foi bloqueada pelo administrador." });
+        }
       }
     }
     return jsonResponse({ ok: true });
