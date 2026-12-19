@@ -396,10 +396,13 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       let nativeListenerNext: any = null;
       let pollTimer: any = null;
 
+      let nativeUrlOverride = "";
+      let nativeStartupAttempt = 0;
       const playNative = async () => {
         try {
-          if (!finalUrl?.trim()) return;
-          if (isNativeActiveRef.current && activeNativeUrlRef.current === finalUrl) {
+          const targetPlayUrl = nativeUrlOverride || finalUrl;
+          if (!targetPlayUrl?.trim()) return;
+          if (isNativeActiveRef.current && activeNativeUrlRef.current === targetPlayUrl) {
             console.log("Native ExoPlayer is already active for this URL, skipping re-init");
             return;
           }
@@ -443,7 +446,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
             }
           }
 
-          const absoluteNativeUrl = getDirectNativeUrl(finalUrl);
+          const absoluteNativeUrl = getDirectNativeUrl(nativeUrlOverride || finalUrl);
 
           // Headers padrão de IPTV amplamente compatíveis com todos os servidores Xtream/XUI
           const nativeHeaders: Record<string, string> = {
@@ -455,10 +458,12 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           let lastKnownTime = 0;
           let lastKnownDuration = 0;
           let nativeDropRetries = 0;
+          let nativeStartedPlaying = false;
 
           nativeListenerPlay = await (CapacitorVideoPlayer as any).addListener(
             "jeepCapVideoPlayerPlay",
             (data: any) => {
+              nativeStartedPlaying = true;
               setLoading(false);
               setPlaying(true);
               const pos = data?.currentTime ?? data?.value ?? 0;
@@ -520,9 +525,35 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           nativeListenerExit = await (CapacitorVideoPlayer as any).addListener(
             "jeepCapVideoPlayerExit",
             (data: any) => {
-              setPlaying(false);
               isNativeActiveRef.current = false;
               activeNativeUrlRef.current = "";
+
+              // Se o ExoPlayer fechou imediatamente sem nunca iniciar (ex: "Video Url not found" por extensão errada ou redirecionamento),
+              // tenta extensão alternativa (.mp4 <-> .mkv) ou proxy antes de sair.
+              if (!cancelled && !nativeStartedPlaying && !source.isLive && nativeStartupAttempt < 2) {
+                nativeStartupAttempt += 1;
+                const current = nativeUrlOverride || absoluteNativeUrl;
+                let nextCandidate = "";
+                if (nativeStartupAttempt === 1) {
+                  if (/\.mp4($|\?)/i.test(current)) {
+                    nextCandidate = current.replace(/\.mp4($|\?)/i, ".mkv$1");
+                  } else if (/\.mkv($|\?)/i.test(current)) {
+                    nextCandidate = current.replace(/\.mkv($|\?)/i, ".mp4$1");
+                  }
+                }
+                if (!nextCandidate) {
+                  nextCandidate = `https://app-flow-tv.leandro91828945.workers.dev/api/public/stream?url=${encodeURIComponent(absoluteNativeUrl)}`;
+                }
+                if (nextCandidate && nextCandidate !== current) {
+                  nativeUrlOverride = nextCandidate;
+                  setTimeout(() => {
+                    if (!cancelled) playNative();
+                  }, 300);
+                  return;
+                }
+              }
+
+              setPlaying(false);
               const pos = data?.currentTime ?? data?.value ?? lastKnownTime;
               const dur = data?.duration ?? lastKnownDuration;
               if (onPauseRef.current) {
@@ -612,7 +643,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
             setLoading(false);
             setPlaying(true);
             isNativeActiveRef.current = true;
-            activeNativeUrlRef.current = finalUrl;
+            activeNativeUrlRef.current = targetPlayUrl;
 
             // Se iniciando com progresso salvo (resume), reforça seek no ExoPlayer nativo
             if (startProgressRef.current > 0 && !source.isLive) {

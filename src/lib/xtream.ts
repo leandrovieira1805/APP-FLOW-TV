@@ -525,10 +525,7 @@ export const getVodStreams = async (a: Account, categoryId?: string) => {
     ...(categoryId ? { category_id: categoryId } : {}),
   });
   console.log("getVodStreams received:", data);
-  const all = normalizeVodStreams(data, a.base);
-  // Filtrar conteúdo 4K/UHD/HDR/Dolby Vision (incompatível sem GPU dedicada)
-  const is4K = (name: string) => /\b(4k|uhd|2160p|hevc|h\.?265|hdr|dolby|\[dv\]|\[hdr\])/i.test(name || "");
-  return all.filter((m) => !is4K(m.name || "") && !is4K(m.title || ""));
+  return normalizeVodStreams(data, a.base);
 };
 export const getSeries = async (a: Account, categoryId?: string) => {
   if (IS_DEMO_USER(a.username) || a.base === "mock://demo") {
