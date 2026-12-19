@@ -448,11 +448,33 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
           const absoluteNativeUrl = getDirectNativeUrl(nativeUrlOverride || finalUrl);
 
+          // Remove listeners anteriores antes de registrar novos (evita disparo duplicado em retries)
+          const prevListeners = [
+            nativeListenerPlay,
+            nativeListenerPause,
+            nativeListenerEnded,
+            nativeListenerExit,
+            nativeListenerIndex,
+            nativeListenerPrev,
+            nativeListenerNext,
+          ];
+          nativeListenerPlay = null;
+          nativeListenerPause = null;
+          nativeListenerEnded = null;
+          nativeListenerExit = null;
+          nativeListenerIndex = null;
+          nativeListenerPrev = null;
+          nativeListenerNext = null;
+          for (const l of prevListeners) {
+            try {
+              l?.remove?.();
+            } catch {}
+          }
+
           // Headers padrão de IPTV amplamente compatíveis com todos os servidores Xtream/XUI
           const nativeHeaders: Record<string, string> = {
-            "User-Agent": "IPTVSmartersPlayer/1.0.0 (Linux; Android 10)",
+            "User-Agent": "VLC/3.0.20 LibVLC/3.0.20",
             "Accept": "*/*",
-            "Connection": "keep-alive",
           };
 
           let lastKnownTime = 0;
