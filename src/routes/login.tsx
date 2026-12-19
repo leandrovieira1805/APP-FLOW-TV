@@ -190,11 +190,26 @@ function LoginPage() {
     }
   }, []);
 
+  const isDemoReviewer = (u: string) =>
+    ["google_tester", "reviewer", "demo_user", "test_user"].includes(u.trim().toLowerCase());
+
   const executeLogin = async (userToAuth: string, passToAuth: string, activeProv: string) => {
     setLoading(true);
     setLoadingLabel("Carregando provedor...");
 
     try {
+      if (isDemoReviewer(userToAuth)) {
+        setLoadingLabel("Conectando...");
+        const { account: nextAccount, info } = await authenticateWithDnsFallback(["mock://demo"], {
+          username: userToAuth,
+          password: passToAuth,
+        });
+        login(nextAccount, info);
+        toast.success(`Bem-vindo, ${info.username}!`);
+        navigate({ to: "/" });
+        return;
+      }
+
       // 1. Busca apenas a lista de DNS do provedor (rápido, sem baixar imagens base64)
       const activeDns = await getProviderDnsList(activeProv);
 
@@ -274,7 +289,7 @@ function LoginPage() {
     // Validação estrita se o provedor existe e está ativo (não suspenso)
     setLoading(true);
     setLoadingLabel("Verificando provedor...");
-    if (activeProv !== "GLOBAL") {
+    if (activeProv !== "GLOBAL" && !isDemoReviewer(username)) {
       const provCheck = await validateProviderCode(activeProv);
       if (!provCheck.valid) {
         toast.error("Provedor inválido", {
