@@ -550,14 +550,16 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
               isNativeActiveRef.current = false;
               activeNativeUrlRef.current = "";
 
-              // Se o ExoPlayer fechou imediatamente sem nunca iniciar (ex: "Video Url not found" por extensão errada ou redirecionamento),
-              // tenta extensão alternativa (.mp4 <-> .mkv) ou proxy antes de sair.
-              if (!cancelled && !nativeStartedPlaying && !source.isLive && nativeStartupAttempt < 2) {
+              // Se o ExoPlayer fechou imediatamente sem nunca iniciar (ex: extensão errada, bloqueio de IP ou .m3u8/.ts),
+              // tenta formato alternativo ou proxy antes de sair.
+              if (!cancelled && !nativeStartedPlaying && nativeStartupAttempt < 2) {
                 nativeStartupAttempt += 1;
                 const current = nativeUrlOverride || absoluteNativeUrl;
                 let nextCandidate = "";
                 if (nativeStartupAttempt === 1) {
-                  if (/\.mp4($|\?)/i.test(current)) {
+                  if (/\.m3u8($|\?)/i.test(current)) {
+                    nextCandidate = current.replace(/\.m3u8($|\?)/i, ".ts$1");
+                  } else if (/\.mp4($|\?)/i.test(current)) {
                     nextCandidate = current.replace(/\.mp4($|\?)/i, ".mkv$1");
                   } else if (/\.mkv($|\?)/i.test(current)) {
                     nextCandidate = current.replace(/\.mkv($|\?)/i, ".mp4$1");
@@ -691,17 +693,20 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
             if (!source.isLive) {
               pollTimer = setInterval(async () => {
                 const p = nativePlayerPluginRef.current;
-                if (!p) return;
+                if (!p || !isNativeActiveRef.current) return;
                 try {
                   const t = await p.getCurrentTime({ playerId: "fullscreen" });
-                  const d = await p.getDuration({ playerId: "fullscreen" });
                   const pos = Number(t?.value ?? t?.currentTime ?? 0);
-                  const dur = Number(d?.value ?? d?.currentTime ?? 0);
+                  let dur = lastKnownDuration;
+                  if (dur <= 0) {
+                    const d = await p.getDuration({ playerId: "fullscreen" });
+                    dur = Number(d?.value ?? d?.currentTime ?? 0);
+                  }
                   if (pos > 0) {
                     lastKnownTime = pos;
-                    lastKnownDuration = dur;
+                    if (dur > 0) lastKnownDuration = dur;
                     lastNativeTimeRef.current = pos;
-                    lastNativeDurRef.current = dur;
+                    if (dur > 0) lastNativeDurRef.current = dur;
                     if (onProgressRef.current) {
                       onProgressRef.current(pos, dur);
                     }
@@ -709,7 +714,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                 } catch {
                   /* ignore */
                 }
-              }, 2000);
+              }, 10000);
             }
           } else {
             // Diagnostics: captures the plugin's exact failure reason (e.g.
