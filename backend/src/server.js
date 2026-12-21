@@ -12,6 +12,7 @@ import adsRoutes from "./routes/adsRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import publicRoutes from "./routes/publicRoutes.js";
 import tvLegacyRoutes from "./routes/tvLegacyRoutes.js";
+import supabaseProxyRoutes from "./routes/supabaseProxyRoutes.js";
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -30,6 +31,7 @@ app.use("/api/settings", settingsRoutes);
 app.use("/api/ads", adsRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/public", publicRoutes);
+app.use("/api/sb", supabaseProxyRoutes);
 app.use("/", tvLegacyRoutes);
 
 app.get("/health", (req, res) => {
